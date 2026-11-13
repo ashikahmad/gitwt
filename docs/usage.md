@@ -118,32 +118,36 @@ All commands work from the main repo or from any of its worktrees.
 gitwt new <branch> [--from <base>] [--fetch]
 ```
 
-Creates a worktree for `<branch>` and `cd`s you into it.
+Makes sure `<branch>` has a worktree, then `cd`s you into it. What it does depends only on what you typed and what's in the repo:
 
-| Situation | What happens |
+| You type | It uses |
 |---|---|
-| `<branch>` doesn't exist locally | Creates it from the current branch, or from `--from <base>`, then adds the worktree |
-| `<branch>` exists locally | Adds a worktree for it. `--from` and `--fetch` are ignored, with a note |
-| `<branch>` already has a worktree | Stops: use `gitwt switch <branch>` |
-| The target folder already exists | Stops and says what's using it (see [Path clashes](#path-clashes)) |
+| `<branch>`, a local branch | That branch. If it already has a worktree, gitwt switches you there |
+| `<branch>`, not local, on one known remote | A new local branch tracking that remote's branch. With several remotes, `checkout.defaultRemote` picks one, or gitwt names `gitwt new <remote>/<branch>` for each |
+| `<branch>`, nowhere | A new branch from the current branch (or `--from <base>`), with no upstream |
+| `<remote>/<branch>` | Your local `<branch>`, tracking that remote's branch. An existing local branch that's behind is fast-forwarded, unless it's checked out somewhere; one that's diverged or tracks something else is refused |
 
 ```bash
 gitwt new feature/dark-mode                       # branch off the current branch
 gitwt new feature/dark-mode --from develop        # branch off develop
-gitwt new feature/dark-mode --from main --fetch   # fetch main first, then branch off it
+gitwt new feature/dark-mode --from main --fetch   # fetch first, branch off the latest main
 gitwt new fix/login-bug                           # existing branch: just add a worktree
+gitwt new origin/feature/review-me                # someone else's branch, as your local branch
 ```
 
-**`--from <base>`** must be a local branch. `--from=<base>` also works.
+**`--from <base>`** says where a new branch starts: a local branch, `<remote>/<branch>`, a tag or a commit, looked up in that order. It's only for new branches: with a branch that already exists, locally or on a remote, it fails. `--from=<base>` also works.
 
-**`--fetch`** fetches the base branch from its remote first (`origin`, unless the branch is set up to track another remote), then compares:
+**`--fetch`** means "use the latest". gitwt fetches the remotes involved first (never any others), then decides by the same rules with what it fetched:
 
-| Local base vs. remote | Branches from |
+| Situation | With `--fetch` |
 |---|---|
-| Same | Local base |
-| Behind | The remote branch, e.g. `origin/main` |
-| Ahead | Local base |
-| Diverged | You choose: 1) remote, 2) local, 3) stop |
+| An existing branch is behind its upstream | It's fast-forwarded, unless it's checked out somewhere: then gitwt fails and prints the `git merge --ff-only` to run there |
+| A new branch's base is behind its upstream | The new branch starts from the upstream |
+| Either has diverged from its upstream | Fails, naming the commands for each choice. gitwt never asks |
+| Its upstream was deleted on the remote | Uses yours, and says so |
+| `--from <tag>` | Fetches that tag by name. If the remote moved it, fails, naming `git fetch <remote> --force tag <tag>` |
+
+Without `--fetch`, gitwt never touches the network, and says `as of your last fetch` whenever it uses a remote's branch.
 
 After the worktree is created, gitwt [sets it up](#setting-up-new-worktrees) (copies listed files, runs your setup script) and moves you into it.
 
@@ -530,9 +534,9 @@ Files gitwt reads:
 `_gitwt` completes:
 
 - subcommands after `gitwt `,
-- for `new`: local branches that don't have a worktree yet, plus `--from` and `--fetch`; after `--from`, all local branches,
-- for `switch` and `remove`: branches that have a worktree, plus `--branch` for `remove`,
-- for `move`: branches that have a worktree, except the main repo's, then folders for the second argument,
+- for `new`: local branches that don't have a worktree yet, `--from` and `--fetch`, and one `<remote>/` per remote; after `origin/`, `origin`'s branches you don't have locally, one path part at a time. After `--from`, local branches and the `<remote>/` prefixes. Remote branches are never offered by their bare name: type `ori<Tab>` for `origin/`, then the path,
+- for `switch`: branches that have a worktree,
+- for `remove` (and `rm`) and `move`: branches that have a worktree, except the main repo's, or worktree folders when the word starts like a path; `--branch` and `--force` for `remove`, and folders for `move`'s second argument,
 - for `list`: `-l`, `--long`, `-s` and `--short`.
 
 Source it after `compinit` in `~/.zshrc`; the installer adds it at the end, which is after `compinit` in most setups. A `.zshrc` the installer creates runs `compinit` first, and if an existing one doesn't seem to, the installer says how to turn it on. If `compinit` hasn't run yet when it loads (it comes later in `.zshrc`, or a plugin manager defers it), completion is turned on at the first prompt after `compinit` has run, rather than printing an error.

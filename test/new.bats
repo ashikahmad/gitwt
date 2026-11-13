@@ -30,10 +30,10 @@ teardown() { teardown_repo; }
   [[ -d "$expected" ]]
 }
 
-@test "new: --from nonexistent branch → error status 1" {
+@test "NEW-31: --from that exists in no form fails" {
   run "$GITWT_RUNNER" new feat --from doesnotexist
   assert_failure
-  assert_output --partial "does not exist"
+  assert_output --partial "no branch, remote branch, tag or commit by that name"
 }
 
 @test "new: --from as the last argument → usage error, no branch created" {
@@ -69,7 +69,7 @@ teardown() { teardown_repo; }
   git branch develop
   run "$GITWT_RUNNER" new feat --from=develop
   assert_success
-  assert_output --partial "Creating 'feat' from 'develop'"
+  assert_output --partial "Creating new branch 'feat' from 'develop'"
 }
 
 @test "new: existing branch attaches worktree and cd's in" {
@@ -78,24 +78,26 @@ teardown() { teardown_repo; }
   assert_success
   local expected="$TEST_WORK_DIR/worktrees/myrepo/existing"
   [[ -d "$expected" ]]
-  assert_output --partial "exists"
+  assert_output --partial "Creating a worktree for 'existing'"
   assert_output --partial "__PWD__:$expected"
 }
 
-@test "new: existing branch + --from prints ignored note" {
+@test "NEW-6: an existing branch with --from fails" {
   git branch existing
   run "$GITWT_RUNNER" new existing --from main
-  assert_success
-  assert_output --partial "ignored"
+  assert_failure 1
+  assert_output --partial "'existing' already exists, and --from is only for new branches"
+  assert_output --partial "gitwt new existing"
 }
 
-@test "new: branch already has a worktree → error mentions gitwt switch" {
+@test "NEW-1: a branch with a worktree: switch to it" {
   local wt_path="$TEST_WORK_DIR/worktrees/myrepo/feat"
   git worktree add -b feat "$wt_path" HEAD
 
   run "$GITWT_RUNNER" new feat
-  assert_failure
-  assert_output --partial "gitwt switch"
+  assert_success
+  assert_output --partial "'feat' already has a worktree — switching to it"
+  assert_output --partial "__PWD__:$wt_path"
 }
 
 @test "new: worktree path already exists on disk → error mentions gitwt list" {

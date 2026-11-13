@@ -206,7 +206,7 @@ _gitwt_copy_included() {
   (( copied > 0 ))  && echo "Copied $copied file(s) listed in .worktreeinclude."
   (( skipped > 0 )) && echo "Skipped $skipped listed file(s) already there."
   if (( failed > 0 )); then
-    echo "Warning: could not copy $failed file(s) listed in .worktreeinclude. The worktree was still created." >&2
+    echo "Error: worktree added, but $failed file(s) listed in .worktreeinclude weren't copied." >&2
     return 1
   fi
   return 0
@@ -256,7 +256,9 @@ _gitwt_run_post_create() {
   script_hash="$(git -C "$worktree" hash-object --no-filters "$script")"
   if [[ "$(git -C "$worktree" config --get gitwt.postCreateApproved)" != "$script_hash" ]]; then
     if [[ ! -t 0 ]]; then
-      echo "Note: $rel is not approved, skipping it. Run 'gitwt new' from a terminal to approve it." >&2
+      echo "Note: $rel is not approved, so it was skipped." >&2
+      echo "To approve this version: git config gitwt.postCreateApproved $script_hash" >&2
+      echo "To run it by hand: (cd $(_gitwt_shq "$worktree") && $(_gitwt_shq "./$rel"))" >&2
       return 0
     fi
     printf "This repo has a setup script that hasn't been approved: %s\n" "$script"
@@ -674,11 +676,325 @@ _gitwt_version() {
   echo "gitwt $GITWT_VERSION"
 }
 
+# -----------------------------------------------------------------------------
+# MARK: - gitwt new: remotes and fetching
+# -----------------------------------------------------------------------------
+
+# Prints the remote --fetch contacts when nothing else names one: checkout.defaultRemote if
+# set; else the only remote; else origin if it exists; else nothing.
+_gitwt_fetch_remote() {
+  local r count=0 only="" has_origin=0 default
+  default="$(git config --get checkout.defaultRemote 2>/dev/null)"
+  while IFS= read -r r; do
+    [[ -n "$r" ]] || continue
+    count=$((count + 1)); only="$r"
+    [[ "$r" == origin ]] && has_origin=1
+    [[ -n "$default" && "$r" == "$default" ]] && { printf '%s\n' "$r"; return 0; }
+  done < <(git remote 2>/dev/null)
+  if (( count == 1 )); then printf '%s\n' "$only"
+  elif (( has_origin )); then echo origin
+  fi
+  return 0
+}
+
+# Prints, one per line, the configured remotes that have a known branch <name>
+# (refs/remotes/<remote>/<name>).
+_gitwt_remotes_having() {
+  local r
+  while IFS= read -r r; do
+    [[ -n "$r" ]] && git show-ref --verify --quiet "refs/remotes/$r/$1" && printf '%s\n' "$r"
+  done < <(git remote 2>/dev/null)
+  return 0
+}
+
+# Sets the caller's `up_remote` and `up_ref` to local <branch>'s upstream, when it tracks a
+# remote branch (refs/remotes/...), whether or not that ref still exists. Returns 1 when it
+# has no upstream or tracks a local branch.
+_gitwt_remote_upstream() {
+  up_ref="$(git for-each-ref --format='%(upstream)' "refs/heads/$1" 2>/dev/null)"
+  up_remote="$(git config --get "branch.$1.remote" 2>/dev/null)"
+  [[ "$up_ref" == refs/remotes/* && -n "$up_remote" && "$up_remote" != "." ]]
+}
+
+# Fetches <remote> with --prune. Each <branch> after it is also fetched by name when the
+# remote's fetch config doesn't cover every branch (a single-branch or shallow clone), so
+# whether it exists there is known for sure. Fails with git's error.
+_gitwt_fetch() {
+  local remote="$1" b out
+  shift
+  echo "Fetching '$remote'..."
+  if ! git fetch --prune "$remote"; then
+    echo "Error: couldn't fetch '$remote'; nothing was changed." >&2
+    return 1
+  fi
+  git config --get-all "remote.$remote.fetch" 2>/dev/null | grep -q 'refs/heads/\*' && return 0
+  for b in "$@"; do
+    if ! out="$(git fetch "$remote" "+refs/heads/$b:refs/remotes/$remote/$b" 2>&1)"; then
+      if [[ "$out" == *"couldn't find remote ref"* ]]; then
+        git update-ref -d "refs/remotes/$remote/$b" 2>/dev/null
+      else
+        printf '%s\n' "$out" >&2
+        echo "Error: couldn't fetch '$b' from '$remote'." >&2
+        return 1
+      fi
+    fi
+  done
+}
+
+# Fetches tag <tag> by name from <remote>, since a plain fetch skips tags no branch reaches
+# and keeps an old copy of one that moved. Returns 0 when it's there now, 1 after an error,
+# and 2 when the remote doesn't have it.
+_gitwt_fetch_tag() {
+  local remote="$1" tag="$2" out
+  if out="$(git fetch "$remote" "refs/tags/$tag:refs/tags/$tag" 2>&1)"; then return 0; fi
+  [[ "$out" == *"couldn't find remote ref"* ]] && return 2
+  if [[ "$out" == *"would clobber existing tag"* || "$out" == *"rejected"* ]]; then
+    echo "Error: '$remote' has moved tag '$tag', and your copy is older." >&2
+    echo "To take the remote's: git fetch $remote --force tag $(_gitwt_shq "$tag")" >&2
+  else
+    printf '%s\n' "$out" >&2
+    echo "Error: couldn't fetch tag '$tag' from '$remote'." >&2
+  fi
+  return 1
+}
+
+# Sets the caller's `ahead` and `behind`: commits in <a> not in <b>, and in <b> not in <a>.
+_gitwt_ahead_behind() {
+  local counts
+  counts="$(git rev-list --left-right --count "$1...$2" 2>/dev/null)" || { ahead=0; behind=0; return 1; }
+  ahead="${counts%%[[:space:]]*}"; behind="${counts##*[[:space:]]}"
+}
+
+# -----------------------------------------------------------------------------
+# MARK: - gitwt new: adding the worktree
+# -----------------------------------------------------------------------------
+
+# Prints where <branch>'s worktree goes, failing (with why) when that folder is taken.
+_gitwt_new_path() {
+  local wt_dir
+  wt_dir="$(_gitwt_generate_path "$1")" || return 1
+  if [[ -e "$wt_dir" || -L "$wt_dir" ]]; then
+    _gitwt_explain_existing_path "$1" "$wt_dir"
+    return 1
+  fi
+  printf '%s\n' "$wt_dir"
+}
+
+# Switches to the live worktree of local <branch> (NEW-1).
+_gitwt_new_switch() {
+  echo "'$1' already has a worktree — switching to it: $2"
+  cd "$2" || return 1
+}
+
+# Adds a worktree for existing local <branch>, first moving it to <target-commit> when given
+# (a fast-forward the caller has checked). If adding fails, the branch is put back. Once it's
+# added, prints <note> and sets <upstream> as the branch's upstream, when given.
+_gitwt_new_existing() {
+  local branch="$1" target="$2" note="${3:-}" upstream="${4:-}" wt_dir old
+  wt_dir="$(_gitwt_new_path "$branch")" || return 1
+  old="$(git rev-parse "refs/heads/$branch")"
+  if [[ -n "$target" ]]; then
+    git update-ref "refs/heads/$branch" "$target" "$old" || return 1
+  fi
+  echo "Creating a worktree for '$branch' at: $wt_dir"
+  if ! git worktree add "$wt_dir" "$branch"; then
+    [[ -n "$target" ]] && git update-ref "refs/heads/$branch" "$old" "$target"
+    return 1
+  fi
+  [[ -n "$note" ]] && echo "$note"
+  if [[ -n "$upstream" ]]; then
+    _gitwt_set_upstream "$branch" "$upstream" && echo "'$branch' now tracks '$upstream'."
+  fi
+  _gitwt_finish_new "$wt_dir" "$branch"
+}
+
+# Drops the record of local <branch>'s stale worktree at <path> (NEW-2), so a fresh one can
+# be added. Fails as RM-13 when it's locked.
+_gitwt_new_drop_stale() {
+  local branch="$1" wt_dir="$2"
+  if _gitwt_is_locked "$wt_dir"; then
+    echo "Error: '$branch' has a worktree record whose folder is gone, but it's locked: $wt_dir" >&2
+    echo "If the lock is no longer needed: git worktree unlock $(_gitwt_shq "$wt_dir")" >&2
+    return 1
+  fi
+  git worktree remove "$wt_dir" || return 1
+  echo "'$branch' had a worktree whose folder is gone; dropped that record: $wt_dir"
+}
+
+# Prints the path of a worktree record for local <branch>, live or stale, or nothing.
+_gitwt_record_of_branch() {
+  git worktree list --porcelain 2>/dev/null | GITWT_TARGET="refs/heads/$1" awk '
+    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
+    /^worktree / { path = substr($0, 10) }
+    /^branch /   { if (substr($0, 8) == target) { print path; exit } }
+  '
+}
+
+# Brings existing local <branch> to <remote-ref> (named <remote-name>) when that's safe, then
+# makes sure it has a worktree: NEW-14 to NEW-17b, and NEW-4. <set-upstream> is 1 to make
+# <branch> track <remote-ref> afterwards (NEW-19).
+_gitwt_new_match_remote() {
+  local branch="$1" rref="$2" rname="$3" set_upstream="$4"
+  local record ahead behind q
+  q="$(_gitwt_shq "$branch")"
+  record="$(_gitwt_record_of_branch "$branch")"
+  _gitwt_ahead_behind "refs/heads/$branch" "$rref"
+
+  if (( ahead > 0 && behind > 0 )); then
+    echo "Error: '$branch' and '$rname' have diverged ($ahead and $behind commits)." >&2
+    echo "For your local '$branch': gitwt new $q" >&2
+    echo "For '$rname' on a new branch: gitwt new <name> --from $(_gitwt_shq "$rname")" >&2
+    return 1
+  fi
+  if (( behind > 0 )) && [[ -n "$record" && -d "$record" ]]; then
+    echo "Error: '$branch' is checked out at $record, $behind commit(s) behind '$rname'." >&2
+    echo "To update it there: git -C $(_gitwt_shq "$record") merge --ff-only $(_gitwt_shq "$rname")" >&2
+    return 1
+  fi
+
+  local note=""
+  (( ahead > 0 )) && note="Note: '$branch' is $ahead commit(s) ahead of '$rname'; using your local '$branch'."
+  if [[ -n "$record" && -d "$record" ]]; then
+    [[ -n "$note" ]] && echo "$note"
+    if (( set_upstream )); then
+      _gitwt_set_upstream "$branch" "$rname" && echo "'$branch' now tracks '$rname'."
+    fi
+    _gitwt_new_switch "$branch" "$record"
+    return
+  fi
+  if [[ -n "$record" ]]; then
+    _gitwt_new_drop_stale "$branch" "$record" || return 1
+  fi
+
+  local target="" upstream=""
+  if (( behind > 0 )); then
+    target="$(git rev-parse "$rref")"
+    note="Fast-forwarded '$branch' by $behind commit(s) to '$rname'."
+  fi
+  (( set_upstream )) && upstream="$rname"
+  _gitwt_new_existing "$branch" "$target" "$note" "$upstream"
+}
+
+# Makes local <branch> track <remote>/<name>. Written to the config directly, since git
+# refuses --track for a remote branch its fetch config doesn't cover (a single-branch clone).
+_gitwt_set_upstream() {
+  local branch="$1" rname="$2" r
+  _gitwt_split_remote "$rname" || return 1
+  git config "branch.$branch.remote" "$_gitwt_remote" \
+    && git config "branch.$branch.merge" "refs/heads/$_gitwt_rest"
+}
+
+# Creates local <branch> tracking <remote-ref> (named <remote-name>) in a new worktree
+# (NEW-7, NEW-11). <stale> is 1 when that remote wasn't fetched in this run.
+_gitwt_new_track() {
+  local branch="$1" rname="$2" stale="$3" wt_dir when=""
+  (( stale )) && when=" (as of your last fetch)"
+  wt_dir="$(_gitwt_new_path "$branch")" || return 1
+  echo "Creating '$branch' tracking '$rname'$when at: $wt_dir"
+  git worktree add --no-track -b "$branch" "$wt_dir" "$rname" || return 1
+  _gitwt_set_upstream "$branch" "$rname"
+  _gitwt_finish_new "$wt_dir" "$branch"
+}
+
+# Creates new <branch> from <base-ref> (shown as <base-name>), with no upstream (NEW-25).
+_gitwt_new_branch() {
+  local branch="$1" base="$2" base_name="$3" wt_dir
+  wt_dir="$(_gitwt_new_path "$branch")" || return 1
+  echo "Creating new branch '$branch' from '$base_name' at: $wt_dir"
+  git worktree add --no-track -b "$branch" "$wt_dir" "$base" || return 1
+  _gitwt_finish_new "$wt_dir" "$branch"
+}
+
+# -----------------------------------------------------------------------------
+# MARK: - gitwt new
+# -----------------------------------------------------------------------------
+
+# Resolves `--from <base>` in the order local branch, <remote>/<branch>, tag, commit. Sets the
+# caller's base_ref, base_kind (local, remote, tag, commit, or fetch-tag when it's only worth
+# looking for as a tag on the remote), base_remote and base_rest (for remote). <fetching> is 1
+# with --fetch, when a remote branch or tag that isn't known yet may still turn up.
+_gitwt_new_base() {
+  local b="$1" fetching="$2" sha r
+  local -a on
+  base_ref="" base_kind="" base_remote="" base_rest=""
+  if git show-ref --verify --quiet "refs/heads/$b"; then
+    base_ref="refs/heads/$b" base_kind=local
+    if _gitwt_split_remote "$b" && git show-ref --verify --quiet "refs/remotes/$b"; then
+      echo "Note: using your local branch '$b', not the remote's '$_gitwt_rest'. To reach the remote's, rename yours: git branch -m $(_gitwt_shq "$b") <new-name>" >&2
+    fi
+    return 0
+  fi
+  if _gitwt_split_remote "$b"; then
+    base_remote="$_gitwt_remote" base_rest="$_gitwt_rest" base_kind=remote base_ref="refs/remotes/$b"
+    if [[ "$base_rest" == HEAD ]]; then
+      echo "Error: '$b' isn't a branch. Name the branch: --from $base_remote/<branch>" >&2
+      return 1
+    fi
+    if (( ! fetching )) && ! git show-ref --verify --quiet "$base_ref"; then
+      echo "Error: '$base_rest' is not on '$base_remote' as of your last fetch." >&2
+      echo "To fetch first: add --fetch" >&2
+      return 1
+    fi
+    return 0
+  fi
+  if git show-ref --verify --quiet "refs/tags/$b"; then
+    base_ref="refs/tags/$b" base_kind=tag
+    return 0
+  fi
+  if sha="$(git rev-parse --verify --quiet "$b^{commit}" 2>/dev/null)"; then
+    base_ref="$sha" base_kind=commit
+    return 0
+  fi
+  on=()
+  while IFS= read -r r; do [[ -n "$r" ]] && on+=("$r"); done < <(_gitwt_remotes_having "$b")
+  if (( ${#on[@]} > 0 )); then
+    echo "Error: there's no local branch '$b'; '${on[0]}' has one." >&2
+    for r in "${on[@]}"; do
+      echo "To start from it: --from $r/$(_gitwt_shq "$b")$( (( fetching )) && echo " --fetch")" >&2
+    done
+    return 1
+  fi
+  if (( fetching )); then
+    base_kind=fetch-tag base_ref="refs/tags/$b"
+    return 0
+  fi
+  echo "Error: --from '$b': no branch, remote branch, tag or commit by that name." >&2
+  return 1
+}
+
+# The start of a new branch with --fetch (NEW-33 to NEW-35): sets the caller's base_ref and
+# base_name to local branch <base> or its upstream, whichever contains the other.
+_gitwt_new_fetched_base() {
+  local bb="$1" branch="$2" up_ref up_remote u ahead behind
+  if ! _gitwt_remote_upstream "$bb"; then
+    echo "Note: '$bb' has no remote upstream; starting from your local '$bb'." >&2
+    return 0
+  fi
+  u="${up_ref#refs/remotes/}"
+  if ! git show-ref --verify --quiet "$up_ref"; then
+    echo "Note: '$u' no longer exists; starting from your local '$bb'." >&2
+    return 0
+  fi
+  _gitwt_ahead_behind "refs/heads/$bb" "$up_ref"
+  if (( ahead > 0 && behind > 0 )); then
+    echo "Error: '$bb' and '$u' have diverged ($ahead and $behind commits)." >&2
+    echo "To start from '$u': gitwt new $(_gitwt_shq "$branch") --from $(_gitwt_shq "$u")" >&2
+    echo "To start from your '$bb': gitwt new $(_gitwt_shq "$branch") --from $(_gitwt_shq "$bb")" >&2
+    return 1
+  fi
+  if (( behind > 0 )); then
+    echo "'$bb' is $behind commit(s) behind '$u'; starting from '$u'."
+    base_ref="$up_ref" base_name="$u"
+  else
+    echo "Starting from '$bb', which has everything in '$u'."
+  fi
+}
+
 _gitwt_new() {
   local -a pos; local -A opts; pos=()
   _gitwt_parse_args new 1 --fetch --from= -- "$@" || return $(( $? == 2 ? 0 : 1 ))
   set -- "${pos[@]}"
-  local branch="${1:-}" from_branch="${opts[from]:-}" do_fetch="${opts[fetch]:-0}"
+  local branch="${1:-}" from="${opts[from]:-}" fetch="${opts[fetch]:-0}"
 
   if [[ -z "$branch" ]]; then
     _gitwt_usage_error new "gitwt new needs a branch."
@@ -686,92 +1002,265 @@ _gitwt_new() {
   fi
   _gitwt_require_repo || return 1
 
-  # If branch already has a worktree, suggest switch
-  if git worktree list --porcelain 2>/dev/null | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }' | grep -qxF "$branch"; then
-    echo "Error: branch '$branch' already has a worktree. Use 'gitwt switch $branch' instead." >&2
+  local q out
+  q="$(_gitwt_shq "$branch")"
+  if ! out="$(git check-ref-format --branch "$branch" 2>&1)"; then
+    echo "Error: '$branch' isn't a valid branch name: ${out#fatal: }" >&2
     return 1
   fi
 
-  local worktree_path
-  worktree_path="$(_gitwt_generate_path "$branch")" || return 1
-
-  if [[ -d "$worktree_path" ]]; then
-    _gitwt_explain_existing_path "$branch" "$worktree_path"
-    return 1
-  fi
-
-  # Branch already exists locally — just attach a worktree, no branch creation
+  # What <branch> names: your local branch; else, in the <remote>/<x> form, that remote's
+  # branch x; else a bare name (a remote's branch, or a new one).
+  local form x="$branch" remote=""
   if git show-ref --verify --quiet "refs/heads/$branch"; then
-    if [[ -n "$from_branch" || "$do_fetch" -eq 1 ]]; then
-      echo "Note: --from and --fetch are ignored when the branch already exists." >&2
-    fi
-    echo "Branch '$branch' exists — creating worktree at: $worktree_path"
-    git worktree add "$worktree_path" "$branch" || return 1
-    _gitwt_finish_new "$worktree_path" "$branch"
-    return $?
-  fi
-
-  # Branch does not exist — create it from a base branch
-  local base_branch
-  if [[ -n "$from_branch" ]]; then
-    if ! git show-ref --verify --quiet "refs/heads/$from_branch"; then
-      echo "Error: base branch '$from_branch' does not exist locally." >&2
+    form=local
+    if [[ -n "$from" ]]; then
+      echo "Error: '$branch' already exists, and --from is only for new branches." >&2
+      echo "To use it: gitwt new $q" >&2
       return 1
     fi
-    base_branch="$from_branch"
+    if _gitwt_split_remote "$branch" && git show-ref --verify --quiet "refs/remotes/$branch"; then
+      echo "Note: using your local branch '$branch', not the remote's '$_gitwt_rest'. To reach the remote's, rename yours: git branch -m $q <new-name>" >&2
+    fi
+  elif _gitwt_split_remote "$branch"; then
+    form=remote remote="$_gitwt_remote" x="$_gitwt_rest"
+    if [[ "$x" == HEAD ]]; then
+      echo "Error: '$branch' isn't a branch. Name the branch: gitwt new $remote/<branch>" >&2
+      return 1
+    fi
+    if ! out="$(git check-ref-format --branch "$x" 2>&1)"; then
+      echo "Error: '$x' isn't a valid branch name: ${out#fatal: }" >&2
+      return 1
+    fi
+    if [[ -n "$from" ]]; then
+      echo "Error: --from is only for new branches, and '$branch' isn't new." >&2
+      echo "To work on it: gitwt new $q" >&2
+      return 1
+    fi
   else
-    base_branch="$(git symbolic-ref --short HEAD 2>/dev/null)"
-    if [[ -z "$base_branch" ]]; then
-      echo "Error: could not determine current branch (are you in detached HEAD state?)" >&2
-      return 1
-    fi
+    form=bare
   fi
 
-  if (( do_fetch )); then
-    local remote
-    remote="$(git config "branch.${base_branch}.remote" 2>/dev/null || echo "origin")"
-    local remote_ref="$remote/$base_branch"
-
-    echo "Fetching '$base_branch' from '$remote'..."
-    if ! git fetch "$remote" "$base_branch"; then
-      echo "Error: could not fetch '$base_branch' from '$remote'." >&2
-      return 1
-    fi
-
-    if git rev-parse --verify "$remote_ref" &>/dev/null; then
-      local ahead behind
-      ahead="$(git rev-list --count "${remote_ref}..${base_branch}")"
-      behind="$(git rev-list --count "${base_branch}..${remote_ref}")"
-
-      if (( ahead == 0 && behind == 0 )); then
-        echo "'$base_branch' is already up to date."
-      elif (( ahead == 0 )); then
-        echo "'$base_branch' is $behind commit(s) behind remote — branching from remote."
-        base_branch="$remote_ref"
-      elif (( behind == 0 )); then
-        echo "'$base_branch' is $ahead commit(s) ahead of remote — using local."
-      else
-        printf "\n  '%s' has diverged from '%s':\n" "$base_branch" "$remote_ref"
-        printf "    Local:  %s commit(s) ahead\n" "$ahead"
-        printf "    Remote: %s commit(s) ahead\n\n" "$behind"
-        printf "  1) Branch off %s (latest remote state)\n" "$remote_ref"
-        printf "  2) Branch off local %s\n" "$base_branch"
-        printf "  3) Abort\n"
-        printf "  Choice [1-3]: "
-        local choice
-        read -r choice
-        case "$choice" in
-          1) base_branch="$remote_ref" ;;
-          2) ;;
-          *) echo "Aborted." >&2; return 1 ;;
-        esac
+  # Checks a fetch can't change (ALL-12), and the base of a new branch
+  local -a known
+  local r base_ref="" base_kind="" base_remote="" base_rest="" base_name="" cur=""
+  known=()
+  if [[ "$form" == bare ]]; then
+    while IFS= read -r r; do [[ -n "$r" ]] && known+=("$r"); done < <(_gitwt_remotes_having "$x")
+    if [[ -n "$from" ]]; then
+      if (( ${#known[@]} > 0 && ! fetch )); then
+        _gitwt_new_explain_exists "$branch" "${known[0]}" 0
+        return 1
+      fi
+      _gitwt_new_base "$from" "$fetch" || return 1
+      base_name="$from"
+    else
+      cur="$(git symbolic-ref --short -q HEAD 2>/dev/null)"
+      if [[ -z "$cur" ]] && (( ${#known[@]} == 0 && ! fetch )); then
+        echo "Error: no current branch to start from (you're on a detached HEAD)." >&2
+        echo "To start from a branch or commit: gitwt new $q --from <branch or commit>" >&2
+        return 1
       fi
     fi
   fi
 
-  echo "Creating '$branch' from '$base_branch' at: $worktree_path"
-  git worktree add -b "$branch" "$worktree_path" "$base_branch" || return 1
-  _gitwt_finish_new "$worktree_path" "$branch"
+  # Fetch first, then decide with what was fetched
+  local fetched=" "
+  if (( fetch )); then
+    local -a remotes names
+    remotes=(); names=("$x")
+    local up_ref up_remote fr
+    case "$form" in
+      local)
+        if _gitwt_remote_upstream "$branch"; then
+          remotes=("$up_remote"); names=("${up_ref#refs/remotes/"$up_remote"/}")
+        fi ;;
+      remote)
+        remotes=("$remote") ;;
+      bare)
+        fr="$(_gitwt_fetch_remote)"
+        if [[ -z "$fr" ]] && (( ${#known[@]} == 0 )); then
+          _gitwt_new_explain_no_fetch_remote "$branch"
+          return 1
+        fi
+        [[ -n "$fr" ]] && remotes+=("$fr")
+        remotes+=("${known[@]}")
+        local bb=""
+        [[ "$base_kind" == local ]] && bb="${base_ref#refs/heads/}"
+        [[ -z "$from" ]] && bb="$cur"
+        if [[ -n "$bb" ]] && _gitwt_remote_upstream "$bb"; then
+          remotes+=("$up_remote"); names+=("${up_ref#refs/remotes/"$up_remote"/}")
+        fi
+        if [[ "$base_kind" == remote ]]; then
+          remotes+=("$base_remote"); names+=("$base_rest")
+        fi ;;
+    esac
+    for r in "${remotes[@]}"; do
+      [[ "$fetched" == *" $r "* ]] && continue
+      _gitwt_fetch "$r" "${names[@]}" || return 1
+      fetched+="$r "
+    done
+    if [[ "$base_kind" == tag || "$base_kind" == fetch-tag ]]; then
+      local had_tag=0 rc=0
+      [[ "$base_kind" == tag ]] && had_tag=1
+      if [[ -n "$fr" ]]; then
+        _gitwt_fetch_tag "$fr" "$from" || rc=$?
+      else
+        rc=2
+      fi
+      if (( rc == 1 )); then return 1
+      elif (( rc == 2 )); then
+        if (( had_tag )); then
+          echo "Note: ${fr:-no remote} doesn't have tag '$from'; using yours." >&2
+        else
+          echo "Error: --from '$from': no branch, remote branch, tag or commit by that name${fr:+, here or on '$fr'}." >&2
+          return 1
+        fi
+      fi
+      base_kind=tag
+    fi
+  fi
+
+  case "$form" in
+    local)  _gitwt_new_local "$branch" "$fetch" ;;
+    remote) _gitwt_new_remote "$remote" "$x" "$fetch" "$fetched" ;;
+    bare)   _gitwt_new_bare "$branch" "$fetch" "$fetched" "$cur" ;;
+  esac
+}
+
+# NEW-1 to NEW-5: <branch> is a local branch.
+_gitwt_new_local() {
+  local branch="$1" fetch="$2" record up_ref up_remote r
+  if (( fetch )); then
+    if _gitwt_remote_upstream "$branch"; then
+      if git show-ref --verify --quiet "$up_ref"; then
+        _gitwt_new_match_remote "$branch" "$up_ref" "${up_ref#refs/remotes/}" 0
+        return
+      fi
+      echo "Note: '${up_ref#refs/remotes/}' no longer exists; using your local '$branch'." >&2
+    else
+      echo "Note: '$branch' has no remote upstream, so nothing was fetched." >&2
+      r="$(_gitwt_remotes_having "$branch" | head -1)"
+      [[ -n "$r" ]] && echo "To track it: git branch -u $r/$(_gitwt_shq "$branch") $(_gitwt_shq "$branch")" >&2
+    fi
+  fi
+  record="$(_gitwt_record_of_branch "$branch")"
+  if [[ -n "$record" && -d "$record" ]]; then
+    _gitwt_new_switch "$branch" "$record"
+    return
+  fi
+  if [[ -n "$record" ]]; then
+    _gitwt_new_drop_stale "$branch" "$record" || return 1
+  fi
+  _gitwt_new_existing "$branch" "" ""
+}
+
+# NEW-11 to NEW-20: <remote>/<x>.
+_gitwt_new_remote() {
+  local remote="$1" x="$2" fetch="$3" fetched="$4" rref="refs/remotes/$1/$2" up_ref up_remote q
+  q="$(_gitwt_shq "$remote/$x")"
+  if ! git show-ref --verify --quiet "$rref"; then
+    if (( fetch )); then
+      echo "Error: '$remote' has no branch '$x'." >&2
+    else
+      echo "Error: '$x' is not on '$remote' as of your last fetch." >&2
+      echo "To fetch first: gitwt new $q --fetch" >&2
+    fi
+    return 1
+  fi
+  if ! git show-ref --verify --quiet "refs/heads/$x"; then
+    local stale=1
+    [[ "$fetched" == *" $remote "* ]] && stale=0
+    _gitwt_new_track "$x" "$remote/$x" "$stale"
+    return
+  fi
+  up_ref="$(git for-each-ref --format='%(upstream)' "refs/heads/$x" 2>/dev/null)"
+  if [[ -n "$up_ref" && "$up_ref" != "$rref" ]]; then
+    echo "Error: your '$x' tracks '${up_ref#refs/remotes/}', not '$remote/$x'." >&2
+    echo "For your local '$x': gitwt new $(_gitwt_shq "$x")" >&2
+    return 1
+  fi
+  local set_upstream=0
+  [[ -z "$up_ref" ]] && set_upstream=1
+  _gitwt_new_match_remote "$x" "$rref" "$remote/$x" "$set_upstream"
+}
+
+# NEW-7 to NEW-10, NEW-25 to NEW-39: a bare name that isn't a local branch.
+_gitwt_new_bare() {
+  local branch="$1" fetch="$2" fetched="$3" cur="$4" q r
+  local -a known
+  q="$(_gitwt_shq "$branch")"
+  known=()
+  while IFS= read -r r; do [[ -n "$r" ]] && known+=("$r"); done < <(_gitwt_remotes_having "$branch")
+
+  if (( ${#known[@]} > 0 )); then
+    if [[ -n "$from" ]]; then
+      _gitwt_new_explain_exists "$branch" "${known[0]}" "$fetch"
+      return 1
+    fi
+    local pick=""
+    if (( ${#known[@]} == 1 )); then
+      pick="${known[0]}"
+    else
+      local default
+      default="$(git config --get checkout.defaultRemote 2>/dev/null)"
+      for r in "${known[@]}"; do [[ "$r" == "$default" ]] && pick="$r"; done
+      if [[ -z "$pick" ]]; then
+        echo "Error: '$branch' is on several remotes: ${known[*]}. Pick one:" >&2
+        for r in "${known[@]}"; do echo "  gitwt new $r/$q" >&2; done
+        return 1
+      fi
+    fi
+    local stale=1
+    [[ "$fetched" == *" $pick "* ]] && stale=0
+    _gitwt_new_track "$branch" "$pick/$branch" "$stale"
+    return
+  fi
+
+  # A new branch
+  if [[ -n "$from" ]]; then
+    if [[ "$base_kind" == remote ]] && ! git show-ref --verify --quiet "$base_ref"; then
+      echo "Error: '$base_remote' has no branch '$base_rest'." >&2
+      return 1
+    fi
+    if (( fetch )) && [[ "$base_kind" == local ]]; then
+      _gitwt_new_fetched_base "${base_ref#refs/heads/}" "$branch" || return 1
+    fi
+    _gitwt_new_branch "$branch" "$base_ref" "$base_name"
+    return
+  fi
+  if [[ -z "$cur" ]]; then
+    echo "Error: no current branch to start from (you're on a detached HEAD)." >&2
+    echo "To start from a branch or commit: gitwt new $q --from <branch or commit>" >&2
+    return 1
+  fi
+  base_ref="refs/heads/$cur" base_name="$cur"
+  if (( fetch )); then
+    _gitwt_new_fetched_base "$cur" "$branch" || return 1
+  fi
+  _gitwt_new_branch "$branch" "$base_ref" "$base_name"
+}
+
+# NEW-10, NEW-39: --from with a branch a remote already has.
+_gitwt_new_explain_exists() {
+  local branch="$1" remote="$2" fetched="$3"
+  echo "Error: '$branch' already exists on '$remote', and --from is only for new branches." >&2
+  echo "To work on it: gitwt new $(_gitwt_shq "$branch"). For a new branch, pick another name." >&2
+  (( fetched )) || echo "If it was deleted there, add --fetch to refresh." >&2
+}
+
+# NEW-45: --fetch with a bare name, and no remote to fetch.
+_gitwt_new_explain_no_fetch_remote() {
+  local branch="$1" q r any=0
+  q="$(_gitwt_shq "$branch")"
+  echo "Error: no remote to fetch: set checkout.defaultRemote, or name the remote." >&2
+  while IFS= read -r r; do
+    [[ -n "$r" ]] || continue
+    any=1
+    echo "  gitwt new $r/$q --fetch" >&2
+  done < <(git remote 2>/dev/null)
+  (( any )) || echo "This repo has no remotes." >&2
+  echo "Or without fetching: gitwt new $q" >&2
 }
 
 _gitwt_switch() {
@@ -1582,13 +2071,17 @@ USAGE
   gitwt <command> [args]
 
 COMMANDS
-  new <branch-name>           Create a worktree and cd into it immediately.
-                              If the branch already exists locally, just attaches
-                              a worktree. If not, creates the branch first.
-                              Flags (only apply when creating a new branch):
-                                --from <base>   branch off <base> instead of current
-                                --fetch         fetch the base branch first; if diverged,
-                                                asks whether to branch from remote or local
+  new <branch>                Make sure <branch> has a worktree, then cd into it:
+                              your local branch; else the one remote branch of that
+                              name, tracked; else a new branch from the current one.
+                              <remote>/<branch> means that remote's branch, as your
+                              local <branch>, fast-forwarded when that's safe.
+                              Flags:
+                                --from <base>   where a NEW branch starts: a branch,
+                                                <remote>/<branch>, tag or commit
+                                --fetch         fetch first and use the latest; it
+                                                fails rather than move a checked-out
+                                                branch or pick between diverged ones
 
   switch <branch>             cd into that branch's worktree (looked up from git, so it
                               works for any worktree, not just ones gitwt created).
@@ -1659,8 +2152,9 @@ TYPICAL WORKFLOW
     gitwt ls                                        # see all worktrees
     gitwt new feature/dark-mode                     # new branch off current + worktree + cd in
     gitwt new feature/dark-mode --from develop      # branch off develop instead
-    gitwt new feature/dark-mode --from main --fetch # fetch main first, then branch off it
+    gitwt new feature/dark-mode --from main --fetch # fetch first, branch off the latest main
     gitwt new fix/existing-branch                   # existing branch — just attach worktree
+    gitwt new origin/feature/review-me --fetch      # a remote's branch, as your local branch
     gitwt sw feature/dark-mode                      # jump into an existing worktree
     gitwt sw main                                   # jump to any branch
     gitwt remove feature/dark-mode                  # done — jumps back to main repo if needed
