@@ -3,10 +3,10 @@
 Everything gitwt does, how to use it, and what happens when something goes wrong. For a short overview, see the [README](../README.md).
 
 - [Install](#install): [what's supported](#whats-supported), [ways to install](#ways-to-install), [uninstall](#uninstall)
+- [How gitwt works](#how-gitwt-works): [the rules](#the-rules), [naming a branch](#naming-a-branch), [naming a worktree](#naming-a-worktree), [paths](#what-paths-are-relative-to), [common tasks](#common-tasks)
 - [Commands](#commands): [`new`](#gitwt-new), [`switch`](#gitwt-switch), [`remove`](#gitwt-remove), [`move`](#gitwt-move), [`list`](#gitwt-list), [`version` and `help`](#gitwt-version-and-gitwt-help)
 - [Where worktrees go](#where-worktrees-go)
 - [Setting up new worktrees](#setting-up-new-worktrees)
-- [How it fits together](#how-it-fits-together)
 - [Settings](#settings)
 - [Using gitwt in scripts](#using-gitwt-in-scripts)
 - [Zsh tab-completion](#zsh-tab-completion)
@@ -104,6 +104,88 @@ There's no uninstaller yet. By hand:
    ```
 
 3. Open a new terminal. Worktrees you made stay where they are; they're plain git worktrees, so `git worktree list` and `git worktree remove` still manage them.
+
+---
+
+## How gitwt works
+
+A few rules explain every command, and the tasks at the end show them in use. The command pages add the details; the [behaviour spec](https://github.com/ashikahmad/gitwt/blob/main/docs/behaviour.md) lists every case.
+
+### The rules
+
+1. **It does what you named, or it fails and tells you what to type.** gitwt never guesses between two meanings. When something is ambiguous or unsafe, it stops and prints the exact command for each choice.
+2. **No network unless you say `--fetch`.** Without it, gitwt uses what your last `git fetch` saw, and says `as of your last fetch` whenever it uses a remote's branch.
+3. **`--fetch` happens first.** gitwt fetches the remotes involved, then makes every decision with what it fetched, by the same rules as without it.
+4. **Nothing is lost without `--force`.** Uncommitted changes, edited `.worktreeinclude` files and unmerged commits stop `remove`; a move or fast-forward that isn't safe is refused.
+5. **A refused command changes nothing,** apart from what `--fetch` fetched. Checks run before anything is created, moved or deleted.
+
+### Naming a branch
+
+`gitwt new <branch>` looks for it in this order, and uses the first that applies:
+
+1. **Your local branch** of that name.
+2. **The one remote branch** of that name, as a new local branch tracking it. If several remotes have it, gitwt names `gitwt new <remote>/<branch>` for each (or `checkout.defaultRemote` picks one).
+3. **A new branch**, from the branch you're on, or from `--from <base>`.
+
+To pick a remote's branch yourself, name it: `gitwt new origin/feature/x` gives you local `feature/x` tracking `origin/feature/x`. If you already have `feature/x`, it's fast-forwarded when it's behind, used as it is when it's ahead (gitwt says so), and refused when the two have diverged. A local branch literally named `origin/x` comes first, as in git, and gitwt says so.
+
+`--from <base>` is only for new branches, and is looked up as a local branch, then `<remote>/<branch>`, then a tag, then a commit.
+
+### Naming a worktree
+
+`switch`, `remove` and `move` act on a worktree that already exists:
+
+| You type | It means |
+|---|---|
+| A branch name | The worktree that has that branch checked out |
+| `.`, `..`, or anything starting with `/`, `./`, `../` or `~` | A path: the worktree whose top folder that is. This is how you name a detached worktree |
+
+Only `remove` and `move` take a path. `switch` takes a branch, since `cd <path>` already does the rest. A path inside a worktree, such as `./src`, is refused rather than taken to mean the whole worktree.
+
+### What paths are relative to
+
+| Path | Relative to |
+|---|---|
+| `gitwt.path` | The main repo's root, wherever you run gitwt from |
+| `.worktreeinclude` | The main repo's root: it's read from there, and its files are copied from there |
+| `gitwt.postCreate` | The repo's root: a path inside the repo, run in the new worktree |
+| A path you name: `remove <path>`, `move <path> <new-path>` | Your current folder, as in any shell command |
+| The PATH column of `gitwt list` | The folder that contains the main repo, or the full path when the worktree is elsewhere |
+
+Every command works the same from the main repo or from any of its worktrees.
+
+### What `gitwt new` does, in order
+
+1. With `--fetch`, fetch the remotes involved.
+2. Decide which branch you mean, and stop if it's unsafe or ambiguous.
+3. If the branch already has a worktree, `cd` there, and stop.
+4. Work out the folder from `gitwt.path`, and stop if the template is invalid or the folder is taken.
+5. Create or fast-forward the branch, and add the worktree.
+6. If the worktree is inside the main repo and not ignored, print how to hide it.
+7. Copy the files listed in the main repo's `.worktreeinclude`, and run the setup script if it's approved.
+8. `cd` into the worktree.
+
+Some combinations worth knowing:
+
+- **Custom paths and setup work together.** Files are copied and the script runs wherever the worktree goes, including `{branch}` paths and paths through a symlink.
+- **Worktrees inside the repo don't copy each other's files.** With `.worktrees/{slug}` and `**/.env` listed, a sibling worktree's `.env` isn't copied into the new one; only the main repo's files are.
+- **Symlinked paths:** when `gitwt.path` goes through a symlink, `GITWT_WORKTREE` holds the path through the symlink, not the resolved one. Both work.
+- **One list, both ways.** The main repo's `.worktreeinclude` decides what's copied into a new worktree and what's checked before one is removed. An unchanged copy is removed quietly; one you edited, or a listed file you created in the worktree, stops `gitwt remove`.
+
+### Common tasks
+
+```bash
+gitwt new feature/x --from main --fetch     # start work off the latest main
+gitwt new feature/x                         # a teammate's branch you don't have yet: track it
+gitwt new origin/feature/x --fetch          # a PR's branch, brought up to date
+gitwt new feature/x --fetch                 # your branch, fast-forwarded to its upstream (refused if checked out)
+gitwt sw main                               # back to the main repo
+gitwt rm feature/x --branch                 # done: remove the worktree and the merged branch
+gitwt rm feature/x --branch --force         # squash-merged: git can't see it's merged
+git branch -m feature/x feature/y && gitwt mv feature/y   # rename the branch, then its folder
+gitwt ls                                    # a detached worktree has no branch to name it by,
+gitwt rm ../worktrees/myrepo/old-experiment # so name it by its folder
+```
 
 ---
 
@@ -481,27 +563,6 @@ There's no command to rerun setup. Fix the cause, then run the script by hand fr
 
 ---
 
-## How it fits together
-
-`gitwt new` works in this order:
-
-1. Check the branch has no worktree yet.
-2. Work out the path from `gitwt.path`, and stop if the template is invalid or the folder is taken.
-3. Create the branch if needed (`--from`, `--fetch`), and add the worktree.
-4. If the worktree is inside the main repo and not ignored, print how to hide it.
-5. Copy the files listed in the main repo's `.worktreeinclude`.
-6. Run the setup script, if there is one and it's approved.
-7. `cd` into the worktree.
-
-Some combinations worth knowing:
-
-- **Custom paths and setup work together.** Files are copied and the script runs wherever the worktree goes, including `{branch}` paths and paths through a symlink.
-- **Worktrees inside the repo don't copy each other's files.** With `.worktrees/{slug}` and `**/.env` listed, a sibling worktree's `.env` isn't copied into the new one; only the main repo's files are.
-- **Symlinked paths:** when `gitwt.path` goes through a symlink, `GITWT_WORKTREE` holds the path through the symlink, not the resolved one. Both work.
-- **One list, both ways.** The main repo's `.worktreeinclude` decides what's copied into a new worktree and what's checked before one is removed. An unchanged copy is removed quietly; one you edited, or a listed file you created in the worktree, stops `gitwt remove`.
-
----
-
 ## Settings
 
 All settings are git config keys. Set them per repo with `git config`, or for all repos with `git config --global`.
@@ -524,9 +585,9 @@ Files gitwt reads:
 ## Using gitwt in scripts
 
 - **Without a terminal,** an unapproved setup script is skipped. Approve it in advance with the `hash-object` command [above](#approving-the-script).
-- **`--fetch` can ask a question** when the branches have diverged. With no answer, it stops.
+- **gitwt never asks a question,** except to approve a setup script in a terminal. Where a choice is needed, it fails and prints the command for each one.
 - **`gitwt new` can return 1 after creating the worktree,** when setup fails. Check the exit status, not just whether the folder exists.
-- **Unknown flags aren't rejected yet.** A typo can be taken as a branch name (TASK-007).
+- **A failure returns non-zero** and prints to stderr, so `gitwt new x || exit` stops a script before it works in the wrong folder.
 
 ---
 
@@ -588,12 +649,3 @@ Source it after `compinit` in `~/.zshrc`; the installer adds it at the end, whic
 
 **A worktree whose path contains a newline** shows as `(stale)` in `gitwt ls`. Reading such paths needs `git worktree list -z`, which is git 2.36+; gitwt supports 2.18.
 
-These are tracked on the [project board](https://ashikahmad.github.io/Kanban.md/app/?board=https://github.com/ashikahmad/gitwt/blob/dev/board/kanban.md):
-
-| Task | Limitation |
-|---|---|
-| TASK-006 | `new` for a branch that exists only on the remote creates a fresh local branch instead of tracking it |
-| TASK-007 | Unknown flags and commands aren't rejected |
-| TASK-009 | After `--fetch` branches from the remote, the new branch tracks the base branch |
-| TASK-010 | `--from` accepts only local branches, not `origin/x`, tags or SHAs |
-| TASK-020 | `switch` and `remove` can't target a detached worktree |

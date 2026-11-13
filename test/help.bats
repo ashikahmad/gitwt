@@ -45,7 +45,7 @@ blocks() { sed -n 's/^@command //p' "$ROOT/lib/help.txt"; }
   run "$GITWT_RUNNER" move a b c
   assert_failure 1
   assert_line --index 0 "Error: too many arguments."
-  assert_line --index 1 "Usage: gitwt move <branch or path> [<new path>]"
+  assert_line --index 1 "Usage: gitwt move <branch or path> [<new path>]      (alias: mv)"
   assert_line --index 2 "For more: gitwt move --help"
 }
 
