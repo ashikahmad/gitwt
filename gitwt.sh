@@ -660,9 +660,30 @@ _gitwt_new() {
   q="$(_gitwt_shq "$branch")"
   _gitwt_check_branch_name "$branch" || return 1
 
-  # What <branch> names: your local branch; else, in the <remote>/<x> form, that remote's
-  # branch x; else a bare name (a remote's branch, or a new one).
-  local form x="$branch" remote=""
+  local form x="$branch" remote="" base_ref="" base_kind="" base_remote="" base_rest=""
+  local base_name="" cur="" fetched=" " r
+  local -a known
+  known=()
+  _gitwt_new_classify || return 1
+  if [[ "$form" == bare ]]; then
+    _gitwt_new_prepare_bare || return 1
+  fi
+  if (( fetch )); then
+    _gitwt_new_fetch_all || return 1
+  fi
+
+  case "$form" in
+    local)  _gitwt_new_local "$branch" "$fetch" ;;
+    remote) _gitwt_new_remote "$remote" "$x" "$fetch" "$fetched" ;;
+    bare)   _gitwt_new_bare "$branch" "$fetch" "$fetched" "$cur" ;;
+  esac
+}
+
+# Sets the caller's `form` from what <branch> names: `local`, your local branch; else
+# `remote`, in the <remote>/<x> form, that remote's branch x (setting `remote` and `x`);
+# else `bare`, a remote's branch or a new one. Fails on --from with an existing branch
+# (NEW-6, NEW-21) or <remote>/HEAD (NEW-24). Reads the caller's branch, from and q.
+_gitwt_new_classify() {
   if git show-ref --verify --quiet "refs/heads/$branch"; then
     form=local
     if [[ -n "$from" ]]; then
@@ -686,87 +707,89 @@ _gitwt_new() {
   else
     form=bare
   fi
+}
 
-  # Checks a fetch can't change (ALL-12), and the base of a new branch
-  local -a known
-  local r base_ref="" base_kind="" base_remote="" base_rest="" base_name="" cur=""
-  known=()
-  if [[ "$form" == bare ]]; then
-    while IFS= read -r r; do [[ -n "$r" ]] && known+=("$r"); done < <(_gitwt_remotes_having "$x")
-    if [[ -n "$from" ]]; then
-      if (( ${#known[@]} > 0 && ! fetch )); then
-        _gitwt_new_explain_exists "$branch" "${known[@]:0:1}" 0
+# For a bare name, the checks a fetch can't change (ALL-12) and the base of a new branch:
+# sets the caller's `known` (the remotes that have <branch>), base_* (from --from, through
+# _gitwt_new_base) or `cur` (the current branch). Reads the caller's branch, x, from, fetch.
+_gitwt_new_prepare_bare() {
+  local r
+  while IFS= read -r r; do [[ -n "$r" ]] && known+=("$r"); done < <(_gitwt_remotes_having "$x")
+  if [[ -n "$from" ]]; then
+    if (( ${#known[@]} > 0 && ! fetch )); then
+      _gitwt_new_explain_exists "$branch" "${known[@]:0:1}" 0
+      return 1
+    fi
+    _gitwt_new_base "$from" "$fetch" || return 1
+    base_name="$from"
+  else
+    # Empty on a detached HEAD, which _gitwt_new_bare reports once it knows nothing tracks
+    cur="$(git symbolic-ref --short -q HEAD 2>/dev/null)"
+  fi
+  return 0
+}
+
+# --fetch: fetches each remote involved once (NEW-40 to NEW-46), then a --from tag by name
+# (NEW-37), and records the fetched remotes in the caller's `fetched` (" origin up ").
+# Reads the caller's form, branch, x, remote, known, from, cur and base_*.
+_gitwt_new_fetch_all() {
+  local -a remotes names
+  local up_ref up_remote fr="" r bb=""
+  remotes=(); names=("$x")
+  case "$form" in
+    local)
+      if _gitwt_remote_upstream "$branch"; then
+        remotes=("$up_remote"); names=("${up_ref#refs/remotes/"$up_remote"/}")
+      fi ;;
+    remote)
+      remotes=("$remote") ;;
+    bare)
+      fr="$(_gitwt_fetch_remote)"
+      if [[ -z "$fr" ]] && (( ${#known[@]} == 0 )); then
+        _gitwt_new_explain_no_fetch_remote "$branch"
         return 1
       fi
-      _gitwt_new_base "$from" "$fetch" || return 1
-      base_name="$from"
-    else
-      cur="$(git symbolic-ref --short -q HEAD 2>/dev/null)"
-    fi
-  fi
-
-  # Fetch first, then decide with what was fetched
-  local fetched=" "
-  if (( fetch )); then
-    local -a remotes names
-    remotes=(); names=("$x")
-    local up_ref up_remote fr
-    case "$form" in
-      local)
-        if _gitwt_remote_upstream "$branch"; then
-          remotes=("$up_remote"); names=("${up_ref#refs/remotes/"$up_remote"/}")
-        fi ;;
-      remote)
-        remotes=("$remote") ;;
-      bare)
-        fr="$(_gitwt_fetch_remote)"
-        if [[ -z "$fr" ]] && (( ${#known[@]} == 0 )); then
-          _gitwt_new_explain_no_fetch_remote "$branch"
-          return 1
-        fi
-        [[ -n "$fr" ]] && remotes+=("$fr")
-        remotes+=("${known[@]}")
-        local bb=""
-        [[ "$base_kind" == local ]] && bb="${base_ref#refs/heads/}"
-        [[ -z "$from" ]] && bb="$cur"
-        if [[ -n "$bb" ]] && _gitwt_remote_upstream "$bb"; then
-          remotes+=("$up_remote"); names+=("${up_ref#refs/remotes/"$up_remote"/}")
-        fi
-        if [[ "$base_kind" == remote ]]; then
-          remotes+=("$base_remote"); names+=("$base_rest")
-        fi ;;
-    esac
-    for r in "${remotes[@]}"; do
-      [[ "$fetched" == *" $r "* ]] && continue
-      _gitwt_fetch "$r" "${names[@]}" || return 1
-      fetched+="$r "
-    done
-    if [[ "$base_kind" == tag || "$base_kind" == fetch-tag ]]; then
-      local had_tag=0 rc=0
-      [[ "$base_kind" == tag ]] && had_tag=1
-      if [[ -n "$fr" ]]; then
-        _gitwt_fetch_tag "$fr" "$from" || rc=$?
-      else
-        rc=2
+      [[ -n "$fr" ]] && remotes+=("$fr")
+      remotes+=("${known[@]}")
+      [[ "$base_kind" == local ]] && bb="${base_ref#refs/heads/}"
+      [[ -z "$from" ]] && bb="$cur"
+      if [[ -n "$bb" ]] && _gitwt_remote_upstream "$bb"; then
+        remotes+=("$up_remote"); names+=("${up_ref#refs/remotes/"$up_remote"/}")
       fi
-      if (( rc == 1 )); then return 1
-      elif (( rc == 2 )); then
-        if (( had_tag )); then
-          echo "Note: ${fr:-no remote} doesn't have tag '$from'; using yours." >&2
-        else
-          echo "Error: --from '$from': no branch, remote branch, tag or commit by that name${fr:+, here or on '$fr'}." >&2
-          return 1
-        fi
-      fi
-      base_kind=tag
-    fi
-  fi
-
-  case "$form" in
-    local)  _gitwt_new_local "$branch" "$fetch" ;;
-    remote) _gitwt_new_remote "$remote" "$x" "$fetch" "$fetched" ;;
-    bare)   _gitwt_new_bare "$branch" "$fetch" "$fetched" "$cur" ;;
+      if [[ "$base_kind" == remote ]]; then
+        remotes+=("$base_remote"); names+=("$base_rest")
+      fi ;;
   esac
+  for r in "${remotes[@]}"; do
+    [[ "$fetched" == *" $r "* ]] && continue
+    _gitwt_fetch "$r" "${names[@]}" || return 1
+    fetched+="$r "
+  done
+  if [[ "$base_kind" == tag || "$base_kind" == fetch-tag ]]; then
+    _gitwt_new_fetch_base_tag "$fr" || return 1
+  fi
+}
+
+# NEW-37: fetches --from's tag by name from <fetch remote>. A tag only you have is used, with
+# a note; one nobody has fails. Sets the caller's base_kind to tag. Reads the caller's from.
+_gitwt_new_fetch_base_tag() {
+  local fr="$1" had_tag=0 rc=0
+  [[ "$base_kind" == tag ]] && had_tag=1
+  if [[ -n "$fr" ]]; then
+    _gitwt_fetch_tag "$fr" "$from" || rc=$?
+  else
+    rc=2
+  fi
+  if (( rc == 1 )); then return 1
+  elif (( rc == 2 )); then
+    if (( had_tag )); then
+      echo "Note: ${fr:-no remote} doesn't have tag '$from'; using yours." >&2
+    else
+      echo "Error: --from '$from': no branch, remote branch, tag or commit by that name${fr:+, here or on '$fr'}." >&2
+      return 1
+    fi
+  fi
+  base_kind=tag
 }
 
 # Fails, with git's reason, unless <name> is a valid branch name (NEW-49).
