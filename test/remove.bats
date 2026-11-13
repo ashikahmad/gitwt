@@ -256,7 +256,9 @@ include_and_new() {
   assert_output --partial "__PWD__:$TEST_REPO"
 }
 
-# --- docs/behaviour.md, "gitwt remove" -------------------------------------------
+# -----------------------------------------------------------------------------
+# MARK: - docs/behaviour.md, "gitwt remove"
+# -----------------------------------------------------------------------------
 
 wt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 

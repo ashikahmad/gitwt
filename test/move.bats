@@ -300,7 +300,9 @@ registered_path() {
   refute_output --partial "Moving"
 }
 
-# --- docs/behaviour.md, "gitwt move" ---------------------------------------------
+# -----------------------------------------------------------------------------
+# MARK: - docs/behaviour.md, "gitwt move"
+# -----------------------------------------------------------------------------
 
 mwt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 

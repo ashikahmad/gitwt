@@ -30,7 +30,9 @@ remote_commit() {
 
 local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"; }
 
-# --- a branch only a remote has ----------------------------------------------------
+# -----------------------------------------------------------------------------
+# MARK: - a branch only a remote has
+# -----------------------------------------------------------------------------
 
 @test "NEW-7: a branch only one known remote has: track it, as of the last fetch" {
   remote_commit feat
@@ -76,7 +78,9 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert_output --partial "add --fetch to refresh"
 }
 
-# --- naming the remote -----------------------------------------------------------
+# -----------------------------------------------------------------------------
+# MARK: - naming the remote
+# -----------------------------------------------------------------------------
 
 @test "NEW-11: origin/x with no local x: create x tracking it, folder x" {
   remote_commit feat
@@ -256,7 +260,9 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert_output --partial "isn't a branch"
 }
 
-# --- a new branch ----------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# MARK: - a new branch
+# -----------------------------------------------------------------------------
 
 @test "NEW-25: a new branch starts from the current branch, with no upstream" {
   run "$GITWT_RUNNER" new feat
@@ -330,7 +336,9 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   refute_output --partial "Creating"
 }
 
-# --- --fetch -----------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# MARK: - --fetch
+# -----------------------------------------------------------------------------
 
 @test "NEW-4: x --fetch, behind with no worktree: fetch and fast-forward" {
   git branch --track feat origin/main
@@ -523,7 +531,9 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert_equal "$(git -C "$sb" rev-parse feat)" "$(git -C "$sb" rev-parse refs/remotes/origin/feat)"
 }
 
-# --- setup ----------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# MARK: - setup
+# -----------------------------------------------------------------------------
 
 @test "SETUP-3: an unapproved script without a terminal prints the approve command, exit 0" {
   mkdir -p .gitwt
