@@ -585,11 +585,19 @@ _gitwt_remotes_having() {
 
 # Sets the caller's `up_remote` and `up_ref` to local <branch>'s upstream, when it tracks a
 # remote branch (refs/remotes/...), whether or not that ref still exists. Returns 1 when it
-# has no upstream or tracks a local branch.
+# has no upstream or tracks a local branch. In a single-branch clone, git can't map the
+# upstream to a ref (the fetch config doesn't cover it), so it's built the way gitwt fetches a
+# branch by name: refs/remotes/<remote>/<branch> (NEW-46).
 _gitwt_remote_upstream() {
+  local merge
   up_ref="$(git for-each-ref --format='%(upstream)' "refs/heads/$1" 2>/dev/null)"
   up_remote="$(git config --get "branch.$1.remote" 2>/dev/null)"
-  [[ "$up_ref" == refs/remotes/* && -n "$up_remote" && "$up_remote" != "." ]]
+  [[ -n "$up_remote" && "$up_remote" != "." ]] || return 1
+  if [[ -z "$up_ref" ]]; then
+    merge="$(git config --get "branch.$1.merge" 2>/dev/null)"
+    [[ "$merge" == refs/heads/* ]] && up_ref="refs/remotes/$up_remote/${merge#refs/heads/}"
+  fi
+  [[ "$up_ref" == refs/remotes/* ]]
 }
 
 # Makes local <branch> track <remote>/<name>. Written to the config directly, since git

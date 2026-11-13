@@ -569,6 +569,39 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert_equal "$(git -C "$sb" rev-parse feat)" "$(git -C "$sb" rev-parse refs/remotes/origin/feat)"
 }
 
+@test "NEW-46: in a single-branch clone, --fetch on a tracked branch fast-forwards it" {
+  remote_commit feat
+  local sb="$TEST_WORK_DIR/single"
+  git clone -q --single-branch --branch main "$TEST_WORK_DIR/origin.git" "$sb"
+  git -C "$sb" config user.email t@t; git -C "$sb" config user.name t
+  cd "$sb"
+  run "$GITWT_RUNNER" new origin/feat --fetch
+  assert_success
+  git worktree remove "$TEST_WORK_DIR/worktrees/single/feat"
+  remote_commit feat
+  run "$GITWT_RUNNER" new feat --fetch
+  assert_success
+  refute_output --partial "no remote upstream"
+  assert_equal "$(git rev-parse feat)" "$(git -C "$TEST_WORK_DIR/clone-origin" rev-parse feat)"
+}
+
+@test "NEW-46: in a single-branch clone, a bare x and --from origin/b are fetched by name" {
+  remote_commit feat
+  remote_commit base
+  local sb="$TEST_WORK_DIR/single"
+  git clone -q --single-branch --branch main "$TEST_WORK_DIR/origin.git" "$sb"
+  git -C "$sb" config user.email t@t; git -C "$sb" config user.name t
+  cd "$sb"
+  run "$GITWT_RUNNER" new feat --fetch
+  assert_success
+  assert_equal "$(git config branch.feat.remote)" "origin"
+  assert_equal "$(git rev-parse feat)" "$(git -C "$TEST_WORK_DIR/clone-origin" rev-parse feat)"
+  cd "$sb"
+  run "$GITWT_RUNNER" new x --from origin/base --fetch
+  assert_success
+  assert_equal "$(git rev-parse x)" "$(git -C "$TEST_WORK_DIR/clone-origin" rev-parse base)"
+}
+
 # -----------------------------------------------------------------------------
 # MARK: - setup
 # -----------------------------------------------------------------------------
