@@ -19,14 +19,16 @@
 # (argument parsing, suggestions), text.sh (quoting, padding, tables) and paths.sh
 # (paths, folders, files). lib/help.txt is the text `gitwt help` prints.
 
-# Where gitwt.sh is (through symlinks), so it can load the rest of gitwt from lib/ next to it
+# Where gitwt.sh is (through symlinks), so it can load the rest of gitwt from lib/ next to it.
+# This runs in every new shell, so it starts no processes unless gitwt.sh is a symlink.
 if [[ -n "${BASH_VERSION:-}" ]]; then _GITWT_DIR="${BASH_SOURCE[0]}"; else eval '_GITWT_DIR="${(%):-%x}"'; fi
+[[ "$_GITWT_DIR" == /* ]] || _GITWT_DIR="$PWD/$_GITWT_DIR"
 while [[ -L "$_GITWT_DIR" ]]; do
   _gitwt_link="$(readlink "$_GITWT_DIR")"
-  if [[ "$_gitwt_link" == /* ]]; then _GITWT_DIR="$_gitwt_link"; else _GITWT_DIR="$(dirname "$_GITWT_DIR")/$_gitwt_link"; fi
+  if [[ "$_gitwt_link" == /* ]]; then _GITWT_DIR="$_gitwt_link"; else _GITWT_DIR="${_GITWT_DIR%/*}/$_gitwt_link"; fi
 done
 unset _gitwt_link
-_GITWT_DIR="$(cd "$(dirname "$_GITWT_DIR")" && pwd -P)"
+_GITWT_DIR="${_GITWT_DIR%/*}"
 for _gitwt_lib in args text paths; do
   # shellcheck source=/dev/null
   if [[ -f "$_GITWT_DIR/lib/$_gitwt_lib.sh" ]]; then source "$_GITWT_DIR/lib/$_gitwt_lib.sh"
@@ -73,8 +75,7 @@ gitwt() {
 #   summary            what `gitwt help` prints: intro, one line per command, footer
 #   command <name>     that command's block, as `gitwt <name> --help` prints it
 #   usage <name>       just that block's Usage: lines
-#   names              each command's name, one per line
-#   aliases            each command's name with its aliases ("switch (sw)"), one per line
+#   commands           each command's name and its aliases ("switch sw"), one per line
 # A name can be an alias. Returns 1 when <name> isn't a command, or the file is missing.
 _gitwt_help_text() {
   local file="$_GITWT_DIR/lib/help.txt"
@@ -109,10 +110,8 @@ _gitwt_help_text() {
         }
         for (i = 1; i <= nc; i++) { c = cmds[i]; printf "  %-" width "s   %s\n", label[c], body[c, 1] }
         for (i = 1; i <= nf; i++) print footer[i]
-      } else if (mode == "names") {
-        for (i = 1; i <= nc; i++) print cmds[i]
-      } else if (mode == "aliases") {
-        for (i = 1; i <= nc; i++) { c = cmds[i]; print c (aka[c] != "" ? " (" aka[c] ")" : "") }
+      } else if (mode == "commands") {
+        for (i = 1; i <= nc; i++) { c = cmds[i]; s = aka[c]; gsub(/, /, " ", s); print c (s != "" ? " " s : "") }
       } else {
         if (!(want in owner)) exit 1
         c = owner[want]
@@ -135,11 +134,16 @@ _gitwt_usage() {
 }
 
 _gitwt_unknown_command() {
-  local close name list=""
+  local line close list=""
   local -a names
   names=()
-  while IFS= read -r name; do names+=("$name"); done < <(_gitwt_help_text names)
-  while IFS= read -r name; do list="${list:+$list, }$name"; done < <(_gitwt_help_text aliases)
+  # One line per command, its name then its aliases: "switch sw"
+  while IFS= read -r line; do
+    names+=("${line%% *}")
+    if [[ "$line" == *" "* ]]; then list="${list:+$list, }${line%% *} (${line#* })"
+    else list="${list:+$list, }$line"
+    fi
+  done < <(_gitwt_help_text commands)
   close="$(_gitwt_closest "$1" "${names[@]}")"
   echo "Error: unknown command '$1'." >&2
   [[ -n "$close" ]] && echo "Did you mean: gitwt $close" >&2
