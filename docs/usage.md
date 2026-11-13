@@ -281,7 +281,7 @@ $ gitwt ls -l
 | LAST COMMIT | How long ago the worktree's current commit was made |
 | PATH | Relative to the folder that contains the main repo, or the full path when it's elsewhere. `(locked)` after it marks a worktree locked with `git worktree lock` |
 
-Columns are as wide as their contents, counted in characters in a UTF-8 locale (under `LC_ALL=C`, rows with `✓` can be 2 short). If any worktree is stale, `list` ends with a tip to run `git worktree prune`.
+Columns are as wide as their contents, counted in characters in a UTF-8 locale (under `LC_ALL=C`, rows with `✓` can be 2 short). If any worktree is stale, `list` ends with the `gitwt remove` command for each one, which drops just that record.
 
 **Why CHANGES needs `-l`:** everything else comes from git's own records in three git commands, whatever the number of worktrees. Counting changes means running `git status` in each worktree, which reads every file, so it takes longer with many or large worktrees. `-l` runs up to 8 at a time.
 
@@ -298,7 +298,7 @@ $ gitwt ls -s
 
 ### `gitwt version` and `gitwt help`
 
-`gitwt version` (also `--version`, `-v`) prints the version. `gitwt help`, or `gitwt` alone, prints a summary of commands and settings.
+`gitwt version` (also `--version`, `-v`) prints the version. `gitwt help`, or `gitwt` alone, prints a summary of commands and settings. `gitwt help <command>`, the same as `gitwt <command> --help`, prints one command's usage.
 
 ---
 
@@ -567,8 +567,8 @@ Source it after `compinit` in `~/.zshrc`; the installer adds it at the end, whic
 | `is locked, so git won't move it` | Someone locked the worktree | `git worktree unlock <path>` if that's safe |
 | `can't move a worktree that contains submodules` | A git limitation | Remove it, then run the `git worktree add` command it prints |
 | `is a file, so it can't hold the destination` | Part of the `move` path is a file | Pick another path |
-| `worktree path no longer exists` | The folder was deleted outside git | `git worktree prune` |
-| `'x' has uncommitted changes or untracked files` | `remove` won't discard work | Commit or stash, or `gitwt remove x --force` if you're sure |
+| `the worktree's folder is gone` | The folder was deleted outside git | `gitwt remove <branch>` drops that one record |
+| `that worktree has uncommitted changes or untracked files` | `remove` won't discard work | Commit or stash, or `gitwt remove x --force` if you're sure |
 | `removing this worktree would lose files listed in .worktreeinclude` | A listed file was changed in the worktree, or exists only there | Run the `diff` or `cp` commands it prints, then remove again; or `--force` |
 | `isn't ignored in the main repo, so a copy there could be committed` | Copying that file to the main repo would make it committable | Add it to the main repo's `.gitignore` first, or copy it somewhere else |
 | `'x' is checked out in the main repo, which isn't a removable worktree` | You named the main repo's branch | Nothing to remove |

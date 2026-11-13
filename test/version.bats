@@ -57,3 +57,39 @@ _as_bash3() {
     refute_output --partial "doesn't support"
   fi
 }
+
+@test "VH-2: gitwt help, -h, --help and gitwt alone print the command summary" {
+  for args in help -h --help ""; do
+    # shellcheck disable=SC2086
+    run "$GITWT_RUNNER" $args
+    assert_success
+    assert_output --partial "COMMANDS"
+  done
+}
+
+@test "VH-3: gitwt help <command> prints that command's usage, as <command> --help" {
+  run "$GITWT_RUNNER" help move
+  assert_success
+  assert_output --partial "Usage: gitwt move"
+  local via_help="$output"
+  run "$GITWT_RUNNER" move --help
+  assert_equal "$output" "$via_help"
+}
+
+@test "VH-3: an alias gives its command's usage; an unknown command fails as ALL-9" {
+  run "$GITWT_RUNNER" help rm
+  assert_success
+  assert_output --partial "Usage: gitwt remove"
+  run "$GITWT_RUNNER" help nwe
+  assert_failure 1
+  assert_output --partial "unknown command 'nwe'"
+}
+
+@test "VH-4: any other extra argument fails with usage" {
+  run "$GITWT_RUNNER" version extra
+  assert_failure 1
+  assert_output --partial "Usage: gitwt version"
+  run "$GITWT_RUNNER" help move extra
+  assert_failure 1
+  assert_output --partial "Usage: gitwt help"
+}

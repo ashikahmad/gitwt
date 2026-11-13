@@ -1291,13 +1291,25 @@ _gitwt_rel_path() {
   return 0
 }
 
+# Ends `gitwt list` with how to drop the records of worktrees whose folders are gone, one
+# `gitwt remove` per stale worktree, named by its branch, or its old path when detached.
+_gitwt_stale_tip() {
+  local p b
+  echo ""
+  echo "Tip: some worktrees' folders are gone. To drop their records:"
+  for p in "$@"; do
+    b="$(_gitwt_branch_at "$p")"
+    echo "  gitwt remove $(_gitwt_shq "${b:-$p}")"
+  done
+}
+
 # `gitwt ls -s`: branch and path only, from a single `git worktree list` and no other git
 # commands, with no header, for scripts.
 _gitwt_list_short() {
-  local main_root="" entry width=6 current rel mark padded stale=0
+  local main_root="" entry width=6 current rel mark padded
   local f_label f_path f_kind f_head f_locked
-  local -a rows
-  rows=()
+  local -a rows stale_paths
+  rows=(); stale_paths=()
   _gitwt_read_worktrees
   if [[ -z "$main_root" ]]; then
     echo "Error: not inside a git repo." >&2
@@ -1312,7 +1324,7 @@ _gitwt_list_short() {
 
   for entry in "${rows[@]}"; do
     _gitwt_row_fields "$entry"
-    [[ "$f_kind" == stale ]] && stale=1
+    [[ "$f_kind" == stale ]] && stale_paths+=("$f_path")
     _gitwt_rel_path "$f_path" "${main_root%/*}"
     mark=" "
     [[ "$f_path" == "$current" ]] && mark="*"
@@ -1320,10 +1332,7 @@ _gitwt_list_short() {
     printf '%s %s  %s\n' "$mark" "$padded" "$rel"
   done
 
-  if (( stale )); then
-    echo ""
-    echo "Tip: stale entries detected — run 'git worktree prune' to clean up."
-  fi
+  if (( ${#stale_paths[@]} > 0 )); then _gitwt_stale_tip "${stale_paths[@]}"; fi
 }
 
 # Runs `git status` in each worktree given as NUL-separated "path, row number" pairs on stdin,
@@ -1369,10 +1378,10 @@ _gitwt_changes_text() {
 # CHANGES, which needs a `git status` in each worktree and reads every file.
 _gitwt_list_table() {
   local long="$1" us="$_GITWT_US"
-  local main_root="" entry current rel mark padded rule stale=0 n
+  local main_root="" entry current rel mark padded rule n
   local f_label f_path f_kind f_head f_locked c_s c_m c_u c_c
-  local -a rows heads
-  rows=(); heads=()
+  local -a rows heads stale_paths
+  rows=(); heads=(); stale_paths=()
   _gitwt_read_worktrees
   if [[ -z "$main_root" ]]; then
     echo "Error: not inside a git repo." >&2
@@ -1448,7 +1457,7 @@ _gitwt_list_table() {
   for entry in "${rows[@]}"; do
     n=$((n + 1))
     _gitwt_row_fields "$entry"
-    [[ "$f_kind" == stale ]] && stale=1
+    [[ "$f_kind" == stale ]] && stale_paths+=("$f_path")
 
     sync="-"
     if [[ "$f_kind" == branch && -n "${tracks[$f_label]+x}" ]]; then
@@ -1534,10 +1543,7 @@ _gitwt_list_table() {
     fi
   done
 
-  if (( stale )); then
-    echo ""
-    echo "Tip: stale entries detected — run 'git worktree prune' to clean up."
-  fi
+  if (( ${#stale_paths[@]} > 0 )); then _gitwt_stale_tip "${stale_paths[@]}"; fi
 }
 
 _gitwt_list() {
@@ -1584,21 +1590,24 @@ COMMANDS
                                 --fetch         fetch the base branch first; if diverged,
                                                 asks whether to branch from remote or local
 
-  switch <branch-name>        cd into an existing worktree (looked up from git,
-                              so works for any worktree, not just ones gitwt created).
-                              Alias: sw
+  switch <branch>             cd into that branch's worktree (looked up from git, so it
+                              works for any worktree, not just ones gitwt created).
+                              To go to a folder, use cd. Alias: sw
 
-  remove <branch-name>        Remove a worktree (looked up from git). If your shell
-                              is currently inside it, you'll be cd'd back to the
-                              main repo automatically.
-                              Refuses if it would lose uncommitted work, or a file
-                              listed in .worktreeinclude that was changed in the
-                              worktree or exists only there; it says what to do.
+  remove <branch or path>     Remove that worktree. A path names a worktree's top folder,
+                              which is how to name a detached one. If you're inside it,
+                              you end up in the main repo. Refuses if anything would be
+                              lost: uncommitted work, submodules, or a file listed in
+                              .worktreeinclude that was changed there or exists only
+                              there; it says what to do. Alias: rm
                               Flags:
-                                --branch        also delete the local branch
-                                --force         remove anyway, discarding all of that
+                                --branch        also delete the branch, only if none
+                                                of its commits would be lost
+                                --force         go ahead even if files, or (with
+                                                --branch) commits, are lost
 
-  move <branch-name> [<path>] Move a worktree to another folder; everything in it moves
+  move <branch or path> [<path>]
+                              Move a worktree to another folder; everything in it moves
                               as is. Without <path>, moves it to where gitwt.path puts
                               the branch (e.g. after 'git branch -m'). If you're inside,
                               you move with it. Alias: mv
@@ -1611,10 +1620,10 @@ COMMANDS
                                                 (reads every file, so slower)
                                 -s, --short     branch and path only, no header
 
-  version                     Show the current gitwt version.
-                              Also: gitwt --version, gitwt -v
+  version                     Show the gitwt version. Also: gitwt --version, gitwt -v
 
-  help                        Show this message.
+  help [<command>]            Show this message, or one command's usage.
+                              Also: gitwt <command> --help
 
 NEW WORKTREE SETUP
   .worktreeinclude            Ignored files in the main repo that match this file
