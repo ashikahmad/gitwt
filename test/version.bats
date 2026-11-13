@@ -64,7 +64,7 @@ _as_bash3() {
     # shellcheck disable=SC2086
     run "$GITWT_RUNNER" $args
     assert_success
-    assert_output --partial "COMMANDS"
+    assert_output --partial "Commands:"
   done
 }
 

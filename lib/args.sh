@@ -1,6 +1,6 @@
 # gitwt: argument parsing. Sourced by gitwt.sh; no git in here. Works in zsh and bash 4+.
-# _gitwt_parse_args prints a command's usage through _gitwt_usage <command>, which gitwt.sh
-# defines.
+# Usage comes from a callback gitwt.sh defines: `_gitwt_usage <command>` prints a command's
+# help, and `_gitwt_usage <command> short` just its usage line.
 
 # -----------------------------------------------------------------------------
 # MARK: - parsing
@@ -72,7 +72,7 @@ _gitwt_parse_args() {
 # Fails with <message> and the command's usage, on stderr.
 _gitwt_usage_error() {
   echo "Error: $2" >&2
-  _gitwt_usage "$1" >&2
+  _gitwt_usage "$1" short >&2
   return 1
 }
 

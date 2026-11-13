@@ -686,7 +686,7 @@ install_answering() {
   done
   run bash -c "source '$HOME/.config/gitwt/gitwt.sh'; gitwt help"
   assert_success
-  assert_output --partial "COMMANDS"
+  assert_output --partial "Commands:"
 }
 
 @test "install: a downloaded lib file that isn't gitwt's installs nothing" {

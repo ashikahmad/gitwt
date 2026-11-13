@@ -65,45 +65,81 @@ gitwt() {
   esac
 }
 
-_GITWT_COMMANDS=(new switch remove move list version help)
+# Prints from lib/help.txt (see the comment at its top). <mode> is one of:
+#   summary            what `gitwt help` prints: intro, one line per command, footer
+#   command <name>     that command's block, as `gitwt <name> --help` prints it
+#   usage <name>       just that block's Usage: lines
+#   names              each command's name, one per line
+#   aliases            each command's name with its aliases ("switch (sw)"), one per line
+# A name can be an alias. Returns 1 when <name> isn't a command, or the file is missing.
+_gitwt_help_text() {
+  local file="$_GITWT_DIR/lib/help.txt"
+  if [[ ! -f "$file" ]]; then
+    echo "gitwt: $file is missing. Reinstall gitwt, or see https://ashikahmad.github.io/gitwt/docs/" >&2
+    return 1
+  fi
+  awk -v mode="$1" -v want="${2:-}" '
+    function print_block(c,   i, last) {
+      last = len[c]; while (last > 0 && body[c, last] == "") last--
+      for (i = 1; i <= last; i++) print body[c, i]
+    }
+    /^#/ { next }
+    /^@/ {
+      n = split(substr($0, 2), w, " "); kind = w[1]; cur = ""
+      if (kind == "command") {
+        cur = w[2]; cmds[++nc] = cur; aka[cur] = ""; owner[cur] = cur
+        for (i = 3; i <= n; i++) { aka[cur] = aka[cur] (i > 3 ? ", " : "") w[i]; owner[w[i]] = cur }
+      }
+      next
+    }
+    kind == "intro"   { intro[++ni] = $0; next }
+    kind == "footer"  { footer[++nf] = $0; next }
+    kind == "command" { body[cur, ++len[cur]] = $0 }
+    END {
+      if (mode == "summary") {
+        for (i = 1; i <= ni; i++) print intro[i]
+        width = 0
+        for (i = 1; i <= nc; i++) {
+          c = cmds[i]; label[c] = c (aka[c] != "" ? ", " aka[c] : "")
+          if (length(label[c]) > width) width = length(label[c])
+        }
+        for (i = 1; i <= nc; i++) { c = cmds[i]; printf "  %-" width "s   %s\n", label[c], body[c, 1] }
+        for (i = 1; i <= nf; i++) print footer[i]
+      } else if (mode == "names") {
+        for (i = 1; i <= nc; i++) print cmds[i]
+      } else if (mode == "aliases") {
+        for (i = 1; i <= nc; i++) { c = cmds[i]; print c (aka[c] != "" ? " (" aka[c] ")" : "") }
+      } else {
+        if (!(want in owner)) exit 1
+        c = owner[want]
+        if (mode == "command") print_block(c)
+        else for (i = 1; i <= len[c]; i++) if (body[c, i] ~ /^Usage:/) print body[c, i]
+      }
+    }
+  ' "$file"
+}
 
-# Prints a command's usage and what it does. Aliases give their command's usage. Returns 1
-# for anything that isn't a command.
+# The callback lib/args.sh uses: <command>'s help, or with <short>, just its usage line and
+# where to find the rest. Returns 1 for anything that isn't a command.
 _gitwt_usage() {
-  case "$1" in
-    new)
-      echo "Usage: gitwt new <branch> [--from <base>] [--fetch]"
-      echo "Makes sure <branch> has a worktree, then cd's into it. <remote>/<branch> means that"
-      echo "remote's branch. --from sets where a new branch starts; --fetch fetches first." ;;
-    switch|sw)
-      echo "Usage: gitwt switch <branch>      (alias: sw)"
-      echo "cd's into that branch's worktree. To go to a folder, use cd." ;;
-    remove|rm)
-      echo "Usage: gitwt remove <branch or path> [--branch] [--force]      (alias: rm)"
-      echo "Removes that worktree. --branch also deletes the branch, only if no commits would be"
-      echo "lost; --force goes ahead even if files or (with --branch) commits are lost." ;;
-    move|mv)
-      echo "Usage: gitwt move <branch or path> [<new path>]      (alias: mv)"
-      echo "Moves that worktree to <new path>, or to where gitwt.path puts the branch." ;;
-    list|ls)
-      echo "Usage: gitwt list [-l | -s]      (alias: ls)"
-      echo "Shows every worktree. -l adds each one's changes; -s is branch and path only." ;;
-    version)
-      echo "Usage: gitwt version      (also: gitwt -v, gitwt --version)"
-      echo "Prints the gitwt version." ;;
-    help)
-      echo "Usage: gitwt help [<command>]      (also: gitwt -h, gitwt --help, gitwt <command> --help)"
-      echo "Prints the command summary, or one command's usage." ;;
-    *) return 1 ;;
-  esac
+  if [[ -n "${2:-}" ]]; then
+    _gitwt_help_text usage "$1" || return 1
+    echo "For more: gitwt $1 --help"
+  else
+    _gitwt_help_text command "$1"
+  fi
 }
 
 _gitwt_unknown_command() {
-  local close
-  close="$(_gitwt_closest "$1" "${_GITWT_COMMANDS[@]}")"
+  local close name list=""
+  local -a names
+  names=()
+  while IFS= read -r name; do names+=("$name"); done < <(_gitwt_help_text names)
+  while IFS= read -r name; do list="${list:+$list, }$name"; done < <(_gitwt_help_text aliases)
+  close="$(_gitwt_closest "$1" "${names[@]}")"
   echo "Error: unknown command '$1'." >&2
   [[ -n "$close" ]] && echo "Did you mean: gitwt $close" >&2
-  echo "Commands: new, switch (sw), remove (rm), move (mv), list (ls), version, help" >&2
+  echo "Commands: $list" >&2
   return 1
 }
 
@@ -121,12 +157,7 @@ _gitwt_help() {
     _gitwt_usage "$1" || _gitwt_unknown_command "$1"
     return
   fi
-  if [[ -f "$_GITWT_DIR/lib/help.txt" ]]; then
-    cat "$_GITWT_DIR/lib/help.txt"
-  else
-    echo "gitwt: $_GITWT_DIR/lib/help.txt is missing. Reinstall gitwt, or see https://ashikahmad.github.io/gitwt/docs/" >&2
-    return 1
-  fi
+  _gitwt_help_text summary
 }
 
 # -----------------------------------------------------------------------------

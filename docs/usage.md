@@ -303,7 +303,7 @@ $ gitwt ls -s
 
 ### `gitwt version` and `gitwt help`
 
-`gitwt version` (also `--version`, `-v`) prints the version. `gitwt help`, or `gitwt` alone, prints a summary of commands and settings. `gitwt help <command>`, the same as `gitwt <command> --help`, prints one command's usage.
+`gitwt version` (also `--version`, `-v`) prints the version. `gitwt help`, or `gitwt` alone, lists the commands, one line each, with links to this guide. `gitwt <command> --help` (or `gitwt help <command>`) prints that command's usage, its arguments and flags in a line each, and a link to its page here. Both come from one file, `lib/help.txt`.
 
 ---
 

@@ -1,97 +1,69 @@
+# gitwt's help text: `gitwt help` and `gitwt <command> --help` both print from here.
+#
+# Blocks start with a line beginning with @:
+#   @intro                  printed at the top of `gitwt help`
+#   @command <name> [<alias>...]
+#                           one command. Its first line is the summary that `gitwt help`
+#                           lists; the whole block is what `gitwt <command> --help` prints.
+#   @footer                 printed at the end of `gitwt help`
+# Lines starting with # are comments. test/help.bats checks that every command has a block
+# and that every guide link names a page the site has.
+
+@intro
 gitwt — a friendly wrapper around git worktree
-Full guide: https://ashikahmad.github.io/gitwt/docs/
+Guide: https://ashikahmad.github.io/gitwt/docs/
 
-USAGE
-  gitwt <command> [args]
+Usage: gitwt <command> [args]
 
-COMMANDS
-  new <branch>                Make sure <branch> has a worktree, then cd into it:
-                              your local branch; else the one remote branch of that
-                              name, tracked; else a new branch from the current one.
-                              <remote>/<branch> means that remote's branch, as your
-                              local <branch>, fast-forwarded when that's safe.
-                              Flags:
-                                --from <base>   where a NEW branch starts: a branch,
-                                                <remote>/<branch>, tag or commit
-                                --fetch         fetch first and use the latest; it
-                                                fails rather than move a checked-out
-                                                branch or pick between diverged ones
+Commands:
+@command new
+Make sure a branch has a worktree, then cd into it.
+Usage: gitwt new <branch> [--from <base>] [--fetch]
+  <branch>            your local branch; else the one remote branch of that name,
+                      tracked; else a new branch from the current one
+  <remote>/<branch>   that remote's branch, as your local <branch>
+  --from <base>       where a new branch starts: a branch, <remote>/<branch>, tag or commit
+  --fetch             fetch first, and use the latest
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-new/
 
-  switch <branch>             cd into that branch's worktree (looked up from git, so it
-                              works for any worktree, not just ones gitwt created).
-                              To go to a folder, use cd. Alias: sw
+@command switch sw
+cd into a branch's worktree.
+Usage: gitwt switch <branch>
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-switch/
 
-  remove <branch or path>     Remove that worktree. A path names a worktree's top folder,
-                              which is how to name a detached one. If you're inside it,
-                              you end up in the main repo. Refuses if anything would be
-                              lost: uncommitted work, submodules, or a file listed in
-                              .worktreeinclude that was changed there or exists only
-                              there; it says what to do. Alias: rm
-                              Flags:
-                                --branch        also delete the branch, only if none
-                                                of its commits would be lost
-                                --force         go ahead even if files, or (with
-                                                --branch) commits, are lost
+@command remove rm
+Remove a worktree, refusing if anything would be lost.
+Usage: gitwt remove <branch or path> [--branch] [--force]
+  <path>              a worktree's top folder: . .. or starting with / ./ ../ ~
+  --branch            also delete the branch, if none of its commits would be lost
+  --force             go ahead even if files, or (with --branch) commits, are lost
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-remove/
 
-  move <branch or path> [<path>]
-                              Move a worktree to another folder; everything in it moves
-                              as is. Without <path>, moves it to where gitwt.path puts
-                              the branch (e.g. after 'git branch -m'). If you're inside,
-                              you move with it. Alias: mv
+@command move mv
+Move a worktree to another folder, everything in it as it is.
+Usage: gitwt move <branch or path> [<new path>]
+  <new path>          where it goes; without it, where gitwt.path puts the branch
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-move/
 
-  list [-l | -s]              Show all worktrees with branch, ahead/behind upstream,
-                              last commit and path, instantly, with * on the one
-                              you're in. Alias: ls
-                              Flags:
-                                -l, --long      also count each worktree's changes
-                                                (reads every file, so slower)
-                                -s, --short     branch and path only, no header
+@command list ls
+Show every worktree: branch, sync, last commit and path.
+Usage: gitwt list [-l | -s]
+  -l, --long          also count each worktree's changes (reads every file)
+  -s, --short         branch and path only, no header
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-list/
 
-  version                     Show the gitwt version. Also: gitwt --version, gitwt -v
+@command version
+Print the gitwt version.
+Usage: gitwt version      (also: gitwt -v, gitwt --version)
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-version-and-gitwt-help/
 
-  help [<command>]            Show this message, or one command's usage.
-                              Also: gitwt <command> --help
+@command help
+Print this summary, or one command's help.
+Usage: gitwt help [<command>]      (also: gitwt -h, gitwt <command> --help)
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-version-and-gitwt-help/
 
-NEW WORKTREE SETUP
-  .worktreeinclude            Ignored files in the main repo that match this file
-                              (gitignore syntax) are copied into each new worktree.
-  .gitwt/post-create          Executable script run inside each new worktree, once
-                              you've approved that version of it. Gets GITWT_BRANCH,
-                              GITWT_WORKTREE and GITWT_MAIN_ROOT.
-  git config gitwt.postCreate <path>
-                              Run <path> (relative to the repo root) instead of
-                              .gitwt/post-create. Set it to "" to turn setup off.
+@footer
 
-WORKTREE PATH LAYOUT
-  By default, new worktrees are placed at:
-    ../worktrees/<repoName>/<type>-<branch-name>
-
-  Examples:
-    gitwt new fix/checkin-timeout-issue-103
-    → ../worktrees/awesomeRepo/fix-checkin-timeout-issue-103
-
-    gitwt new feature/dark-mode
-    → ../worktrees/awesomeRepo/feature-dark-mode
-
-  To change this, set the gitwt.path git config to a template:
-    git config --global gitwt.path '~/worktrees/{repo}/{slug}'   # all repos
-    git config gitwt.path '.worktrees/{slug}'                    # this repo only
-
-  Placeholders: {repo}, {slug} (feature-dark-mode), {branch} (feature/dark-mode).
-  Must include {slug} or {branch}. Relative paths start from the main repo root.
-  Use ~ for your home folder; shell variables such as $HOME aren't expanded.
-  Existing worktrees stay where they are.
-
-TYPICAL WORKFLOW
-    gitwt ls                                        # see all worktrees
-    gitwt new feature/dark-mode                     # new branch off current + worktree + cd in
-    gitwt new feature/dark-mode --from develop      # branch off develop instead
-    gitwt new feature/dark-mode --from main --fetch # fetch first, branch off the latest main
-    gitwt new fix/existing-branch                   # existing branch — just attach worktree
-    gitwt new origin/feature/review-me --fetch      # a remote's branch, as your local branch
-    gitwt sw feature/dark-mode                      # jump into an existing worktree
-    gitwt sw main                                   # jump to any branch
-    gitwt remove feature/dark-mode                  # done — jumps back to main repo if needed
-
-INSTALL AND UPDATE
-  curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash
+For one command: gitwt <command> --help
+Where worktrees go (gitwt.path): https://ashikahmad.github.io/gitwt/docs/where-worktrees-go/
+Setting them up (.worktreeinclude, setup script): https://ashikahmad.github.io/gitwt/docs/setting-up-new-worktrees/
