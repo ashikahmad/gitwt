@@ -83,6 +83,33 @@ _gitwt_remove_created_dirs() {
   done
 }
 
+# Creates folder <dir> and any missing parents. Sets the caller's `made_top` to the topmost
+# folder it created, or "" when <dir> already existed, so that
+# `_gitwt_remove_created_dirs <dir> "$made_top"` undoes it. If mkdir fails, undoes what it
+# made and returns 1.
+_gitwt_make_parents() {
+  made_top=""
+  [[ -d "$1" ]] && return 0
+  made_top="$1"
+  while [[ ! -d "$(dirname "$made_top")" ]]; do made_top="$(dirname "$made_top")"; done
+  mkdir -p "$1" && return 0
+  _gitwt_remove_created_dirs "$1" "$made_top"
+  made_top=""
+  return 1
+}
+
+# Whether the current folder is <dir> (a physical path) or inside it, comparing physical
+# paths and whole components, so feature-x-2 isn't inside feature-x. Sets the caller's
+# `inside_rest` to the part below <dir>: "" at <dir> itself, "/src" in its src folder.
+_gitwt_in_dir() {
+  local here
+  here="$(pwd -P)"
+  inside_rest=""
+  [[ "$here" == "$1" ]] && return 0
+  [[ "$here" == "$1/"* ]] || return 1
+  inside_rest="${here#"$1"}"
+}
+
 # Whether two paths hold the same file: same contents, or symlinks with the same target.
 _gitwt_same_file() {
   local a="$1" b="$2"

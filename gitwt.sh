@@ -1524,8 +1524,7 @@ _gitwt_move() {
     echo "To move it: gitwt move $(_gitwt_shq "$t_path") <new path>" >&2
     return 1
   fi
-  # Messages name the branch, or the folder of a detached worktree; `git worktree add` takes
-  # the branch, or the commit of a detached one
+  # Messages name the branch, or the folder of a detached worktree
   local label="${t_branch:-$t_path}" worktree_path="$t_path" main_root="$t_root" wt_physical
   wt_physical="$(_gitwt_physical "$worktree_path")"
   if [[ -z "$wt_physical" ]]; then
@@ -1533,18 +1532,48 @@ _gitwt_move() {
     return 1
   fi
 
-  # The destination: the given path (into it, if it's an existing folder or ends in /),
-  # or where gitwt.path puts this branch
-  local auto=0
+  local auto=0 rc=0
+  _gitwt_move_destination || rc=$?
+  (( rc == 2 )) && return 0
+  (( rc == 0 )) || return 1
+  _gitwt_move_check || return 1
+
+  local made_top inside_rest inside=0
+  _gitwt_make_parents "$(dirname "$dest")" || return 1
+  _gitwt_in_dir "$wt_physical" && inside=1
+
+  echo "Moving '$label' to: $dest"
+  if ! git -C "$main_root" worktree move "$worktree_path" "$dest"; then
+    [[ -n "$made_top" ]] && _gitwt_remove_created_dirs "$(dirname "$dest")" "$made_top"
+    if [[ -f "$worktree_path/.gitmodules" ]]; then
+      echo "Tip: git can't move a worktree that contains submodules. Push or commit your work, remove it, then create it again there with: $(_gitwt_move_recreate_command)" >&2
+    fi
+    return 1
+  fi
+
+  if (( inside )); then
+    cd "$dest$inside_rest" 2>/dev/null || cd "$dest" || return 1
+    echo "You were inside it, so you're now at: $PWD"
+  fi
+  _gitwt_note_if_untracked_in_repo "$dest"
+  echo "Done. Files are unchanged. Anything that saved the old full path may need recreating or"
+  echo "restarting: virtualenvs, build caches, absolute symlinks, or programs still running there."
+}
+
+# Sets the caller's `dest` to where the worktree goes: the given path (into it, if it's an
+# existing folder or ends in /), or, when `dest` is empty, where gitwt.path puts the branch
+# (setting `auto` to 1). Returns 2 after saying so when it's already there, 1 on an error.
+# Reads the caller's t_branch, label, worktree_path and wt_physical.
+_gitwt_move_destination() {
   if [[ -z "$dest" ]]; then
     auto=1
     dest="$(_gitwt_generate_path "$t_branch")" || return 1
   else
     [[ "$dest" == /* ]] || dest="$PWD/$dest"
     # The worktree's own folder, however it's written, means it's already there
-    if [[ -d "$dest" && "$(cd "$dest" && pwd -P)" == "$wt_physical" ]]; then
+    if [[ -d "$dest" && "$(_gitwt_physical "$dest")" == "$wt_physical" ]]; then
       echo "'$label' is already at: $worktree_path"
-      return 0
+      return 2
     fi
     # An existing folder, or a path ending in /, means "into this folder". A symlink to a
     # folder is not followed: it's treated as the destination itself, which already exists.
@@ -1553,14 +1582,17 @@ _gitwt_move() {
     fi
     dest="$(_gitwt_normalize_path "$dest")"
   fi
-
-  local dest_physical=""
-  [[ -d "$dest" ]] && dest_physical="$(cd "$dest" && pwd -P)"
-  if [[ "$dest" == "$worktree_path" || "$dest_physical" == "$wt_physical" ]]; then
+  if [[ "$dest" == "$worktree_path" || ( -d "$dest" && "$(_gitwt_physical "$dest")" == "$wt_physical" ) ]]; then
     echo "'$label' is already at: $worktree_path"
-    return 0
+    return 2
   fi
+  return 0
+}
 
+# Fails, saying why, when the worktree can't go to the caller's `dest`: it's taken, it's
+# under a file, it's inside the worktree itself, the worktree is locked, or it's on another
+# drive. Reads the caller's auto, t_branch, t_locked, label, worktree_path and wt_physical.
+_gitwt_move_check() {
   if [[ -e "$dest" || -L "$dest" ]]; then
     if (( auto )); then
       _gitwt_explain_existing_path "$t_branch" "$dest"
@@ -1577,7 +1609,7 @@ _gitwt_move() {
     echo "Error: $ancestor is a file, so it can't hold the destination: $dest" >&2
     return 1
   fi
-  ancestor_physical="$(cd "$ancestor" && pwd -P)"
+  ancestor_physical="$(_gitwt_physical "$ancestor")"
   if [[ "$dest" == "$worktree_path/"* || "$dest" == "$wt_physical/"* \
         || "$ancestor_physical" == "$wt_physical" || "$ancestor_physical" == "$wt_physical/"* ]]; then
     echo "Error: can't move a worktree into itself: $dest" >&2
@@ -1592,45 +1624,15 @@ _gitwt_move() {
 
   if [[ "$(_gitwt_mount_of "$worktree_path")" != "$(_gitwt_mount_of "$dest")" ]]; then
     echo "Error: $dest is on a different drive, and git can only move a worktree within one drive." >&2
-    echo "Tip: push or commit your work, remove this worktree, then create it again there with: git worktree add $(_gitwt_quote "$dest") ${t_branch:-$(git -C "$worktree_path" rev-parse --short HEAD)}" >&2
+    echo "Tip: push or commit your work, remove this worktree, then create it again there with: $(_gitwt_move_recreate_command)" >&2
     return 1
   fi
+}
 
-  # git doesn't create missing parent folders. Remember the first one made, to tidy up on failure.
-  local parent first_new=""
-  parent="$(dirname "$dest")"
-  if [[ ! -d "$parent" ]]; then
-    first_new="$parent"
-    while [[ ! -d "$(dirname "$first_new")" ]]; do first_new="$(dirname "$first_new")"; done
-    if ! mkdir -p "$parent"; then
-      _gitwt_remove_created_dirs "$parent" "$first_new"
-      return 1
-    fi
-  fi
-
-  local here inside=0 suffix=""
-  here="$(pwd -P)"
-  if [[ "$here" == "$wt_physical" || "$here" == "$wt_physical/"* ]]; then
-    inside=1
-    suffix="${here#"$wt_physical"}"
-  fi
-
-  echo "Moving '$label' to: $dest"
-  if ! git -C "$main_root" worktree move "$worktree_path" "$dest"; then
-    [[ -n "$first_new" ]] && _gitwt_remove_created_dirs "$parent" "$first_new"
-    if [[ -f "$worktree_path/.gitmodules" ]]; then
-      echo "Tip: git can't move a worktree that contains submodules. Push or commit your work, remove it, then create it again there with: git worktree add $(_gitwt_quote "$dest") ${t_branch:-$(git -C "$worktree_path" rev-parse --short HEAD)}" >&2
-    fi
-    return 1
-  fi
-
-  if (( inside )); then
-    cd "$dest$suffix" 2>/dev/null || cd "$dest" || return 1
-    echo "You were inside it, so you're now at: $PWD"
-  fi
-  _gitwt_note_if_untracked_in_repo "$dest"
-  echo "Done. Files are unchanged. Anything that saved the old full path may need recreating or"
-  echo "restarting: virtualenvs, build caches, absolute symlinks, or programs still running there."
+# Prints the command that recreates the worktree at the caller's `dest` when git can't move
+# it: from its branch, or the commit of a detached one.
+_gitwt_move_recreate_command() {
+  echo "git worktree add $(_gitwt_quote "$dest") ${t_branch:-$(git -C "$worktree_path" rev-parse --short HEAD)}"
 }
 
 # -----------------------------------------------------------------------------

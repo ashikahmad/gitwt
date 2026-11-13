@@ -50,3 +50,23 @@ teardown() { rm -rf "$TMP"; }
   lib_run paths "t='$TMP'; s() { _gitwt_same_file \"\$t/\$1\" \"\$t/\$2\" && echo same || echo differ; }; s 1 2; s 1 3; s l1 l2; s l1 l3; s 1 l1"
   assert_output "$(printf '%s\n' same differ same differ differ)"
 }
+
+@test "make_parents: creates missing folders, says the topmost, and can be undone" {
+  mkdir -p "$TMP/a"
+  lib_run paths "_gitwt_make_parents '$TMP/a/b/c' && echo \"[\$made_top]\"; _gitwt_make_parents '$TMP/a' && echo \"[\$made_top]\"; _gitwt_remove_created_dirs '$TMP/a/b/c' '$TMP/a/b'"
+  assert_output "$(printf '%s\n' "[$TMP/a/b]" '[]')"
+  assert [ -d "$TMP/a" ]
+  assert [ ! -d "$TMP/a/b" ]
+}
+
+@test "make_parents: under a file it fails and leaves nothing behind" {
+  touch "$TMP/file"
+  lib_run paths "_gitwt_make_parents '$TMP/file/x/y' 2>/dev/null; echo \"rc=\$? [\$made_top]\""
+  assert_output "rc=1 []"
+}
+
+@test "in_dir: at the folder, below it, or outside (whole components only)" {
+  mkdir -p "$TMP/wt/src" "$TMP/wt-2"
+  lib_run paths "cd '$TMP/wt' && _gitwt_in_dir '$TMP/wt' && echo \"in [\$inside_rest]\"; cd src && _gitwt_in_dir '$TMP/wt' && echo \"in [\$inside_rest]\"; cd '$TMP/wt-2'; _gitwt_in_dir '$TMP/wt' || echo out"
+  assert_output "$(printf '%s\n' 'in []' 'in [/src]' 'out')"
+}
