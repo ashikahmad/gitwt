@@ -750,12 +750,12 @@ _gitwt_new_prepare_bare() {
 #   <base ref> <base remote> <base rest> <known remote>...
 # --fetch: fetches each remote involved once (NEW-40 to NEW-46), then a --from tag by name
 # (NEW-37). Sets the caller's `fetched` to the fetched remotes (" origin up "), and its
-# `base_kind` to tag once a tag is fetched. The arguments are as _gitwt_new_classify,
-# _gitwt_new_prepare_bare and _gitwt_new_base set them.
+# `base_kind` and `base_ref` once a --from that wasn't here turns out to be a tag or a commit.
+# The arguments are as _gitwt_new_classify, _gitwt_new_prepare_bare and _gitwt_new_base set them.
 _gitwt_new_fetch_all() {
   local form="$1" branch="$2" x="$3" remote="$4" from="$5" cur="$6"
-  local base_ref="$8" base_remote="$9" base_rest="${10}"
-  base_kind="$7"
+  local base_remote="$9" base_rest="${10}"
+  base_kind="$7" base_ref="$8"
   shift 10
   local -a remotes names known
   local up_ref up_remote fr="" r bb=""
@@ -797,9 +797,11 @@ _gitwt_new_fetch_all() {
 
 # _gitwt_new_fetch_base_tag <fetch remote> <tag> <base kind: tag, or fetch-tag if not here>
 # NEW-37: fetches --from's <tag> by name from <fetch remote>. A tag only you have is used,
-# with a note; one nobody has fails. Sets the caller's `base_kind` to tag.
+# with a note. A name that isn't a tag anywhere may be a commit the fetch just brought: then it's
+# used as one (NEW-30). Otherwise it fails. Sets the caller's `base_kind`, and `base_ref` for a
+# commit.
 _gitwt_new_fetch_base_tag() {
-  local fr="$1" from="$2" had_tag=0 rc=0
+  local fr="$1" from="$2" had_tag=0 rc=0 sha
   [[ "$3" == tag ]] && had_tag=1
   if [[ -n "$fr" ]]; then
     _gitwt_fetch_tag "$fr" "$from" || rc=$?
@@ -809,7 +811,14 @@ _gitwt_new_fetch_base_tag() {
   if (( rc == 1 )); then return 1
   elif (( rc == 2 )); then
     if (( had_tag )); then
-      echo "Note: ${fr:-no remote} doesn't have tag '$from'; using yours." >&2
+      if [[ -n "$fr" ]]; then
+        echo "Note: '$fr' doesn't have tag '$from'; using yours." >&2
+      else
+        echo "Note: no remote to fetch tag '$from' from; using yours." >&2
+      fi
+    elif sha="$(git rev-parse --verify --quiet "$from^{commit}" 2>/dev/null)"; then
+      base_kind=commit base_ref="$sha"
+      return 0
     else
       echo "Error: --from '$from': no branch, remote branch, tag or commit by that name${fr:+, here or on '$fr'}." >&2
       return 1

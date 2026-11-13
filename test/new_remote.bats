@@ -487,6 +487,27 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert_output --partial "git fetch origin --force tag v1"
 }
 
+@test "NEW-37: --from a commit the fetch brings: fetch, then start from it" {
+  remote_commit main
+  local sha
+  sha="$(git -C "$TEST_WORK_DIR/clone-origin" rev-parse HEAD)"
+  run git cat-file -e "$sha^{commit}"
+  assert_failure
+  run "$GITWT_RUNNER" new x --from "$sha" --fetch
+  assert_success
+  assert_equal "$(git rev-parse x)" "$sha"
+  run git config --get branch.x.remote
+  assert_failure
+}
+
+@test "NEW-37: --from a tag only you have, with --fetch: use yours, noting it" {
+  git tag mine
+  run "$GITWT_RUNNER" new x --from mine --fetch
+  assert_success
+  assert_output --partial "'origin' doesn't have tag 'mine'; using yours."
+  assert_equal "$(git rev-parse x)" "$(git rev-parse mine)"
+}
+
 @test "NEW-38: --from b --fetch where only a remote has b fails before fetching" {
   remote_commit b
   git fetch -q origin
