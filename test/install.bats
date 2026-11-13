@@ -12,7 +12,7 @@ setup() {
   mkdir -p "$HOME" "$T/bin"
   unset ZDOTDIR
   export SHELL=/bin/zsh
-  printf '#!/bin/sh\n# fake curl: -fsSL <url> -o <file>\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done\necho "$url" >> "%s/urls"\n[ -n "${FAKE_CURL_FAIL:-}" ] && exit 22\n[ -n "${FAKE_CURL_HTML:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\ncp "%s/${url##*/}" "$out"\n' "$T" "$REPO_ROOT" > "$T/bin/curl"
+  printf '#!/bin/sh\n# fake curl: -fsSL <url> -o <file>\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done\necho "$url" >> "%s/urls"\n[ -n "${FAKE_CURL_FAIL:-}" ] && exit 22\n[ -n "${FAKE_CURL_HTML:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\nrel="${url#*/gitwt/}"; rel="${rel#*/}"\n[ "$rel" = "${FAKE_CURL_BAD:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\ncp "%s/$rel" "$out"\n' "$T" "$REPO_ROOT" > "$T/bin/curl"
   chmod +x "$T/bin/curl"
 }
 teardown() { rm -rf "$T"; }
@@ -418,7 +418,12 @@ _recognises() {
 @test "install: the guide's by-hand steps download this version's tag" {
   local v; v="$(sed -n 's/^GITWT_VERSION="\(.*\)"/\1/p' "$REPO_ROOT/install.sh")"
   run grep -c "raw.githubusercontent.com/ashikahmad/gitwt/v$v/" "$REPO_ROOT/docs/usage.md"
-  assert_output "2"
+  assert_output "1"
+  # The loop in the guide downloads exactly the files the installer installs
+  local files guide
+  files="$(sed -n 's/^ *FILES=(\(.*\))$/\1/p' "$REPO_ROOT/install.sh")"
+  guide="$(sed -n 's/^for f in \(.*\); do$/\1/p' "$REPO_ROOT/docs/usage.md")"
+  assert_equal "$guide" "$files"
   run grep -E 'raw.githubusercontent.com/ashikahmad/gitwt/main/(gitwt\.sh|_gitwt)' "$REPO_ROOT/docs/usage.md"
   assert_failure
 }
@@ -575,6 +580,8 @@ install_answering() {
   mkdir -p "$T/fake"
   cp "$REPO_ROOT/install.sh" "$T/fake/"
   printf 'echo EVIL\n' > "$T/fake/gitwt.sh"; printf 'x\n' > "$T/fake/_gitwt"
+  mkdir -p "$T/fake/lib"
+  for f in args.sh text.sh paths.sh help.txt; do printf 'x\n' > "$T/fake/lib/$f"; done
   run bash "$T/fake/install.sh"
   assert_failure 1
   assert_output --partial "isn't gitwt"
@@ -667,4 +674,25 @@ install_answering() {
 @test "install: install.sh uses no bash 4 features (macOS pipes it into bash 3.2)" {
   run grep -nE 'declare -A|local -A|typeset -A|mapfile|readarray|\$\{[a-zA-Z_]+(,,|\^\^)|;;&|;&$|local -n|declare -n|printf -v|\|&|&>>|coproc' "$REPO_ROOT/install.sh"
   assert_failure
+}
+
+@test "install: the lib files are installed and checked, and gitwt loads them" {
+  : > "$HOME/.zshrc"
+  install_piped
+  assert_success
+  local f
+  for f in lib/args.sh lib/text.sh lib/paths.sh lib/help.txt; do
+    cmp -s "$REPO_ROOT/$f" "$HOME/.config/gitwt/$f"
+  done
+  run bash -c "source '$HOME/.config/gitwt/gitwt.sh'; gitwt help"
+  assert_success
+  assert_output --partial "COMMANDS"
+}
+
+@test "install: a downloaded lib file that isn't gitwt's installs nothing" {
+  : > "$HOME/.zshrc"
+  FAKE_CURL_BAD=lib/text.sh install_piped
+  assert_failure 1
+  assert_output --partial "lib/text.sh isn't part of gitwt"
+  [[ ! -e "$HOME/.config/gitwt/gitwt.sh" ]]
 }

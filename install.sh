@@ -6,7 +6,7 @@
 # From a clone:
 #   bash install.sh
 #
-# Puts gitwt.sh and _gitwt in ~/.config/gitwt/ and adds the lines that load them to
+# Puts gitwt.sh, _gitwt and lib/ in ~/.config/gitwt/ and adds the lines that load them to
 # ~/.zshrc and/or ~/.bashrc. Running it again updates gitwt and adds nothing twice.
 # Without a clone it downloads the files for this version's tag; set GITWT_REF to a
 # branch or tag to install something else, e.g. GITWT_REF=main.
@@ -35,7 +35,7 @@ main() {
   local ref="${GITWT_REF:-v$GITWT_VERSION}"
   RAW_URL="https://raw.githubusercontent.com/ashikahmad/gitwt/$ref"
   INSTALL_DIR="$HOME/.config/gitwt"
-  FILES=(gitwt.sh _gitwt)
+  FILES=(gitwt.sh _gitwt lib/args.sh lib/text.sh lib/paths.sh lib/help.txt)
   SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/#whats-supported"
   TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0
   trap cleanup EXIT
@@ -115,10 +115,17 @@ fetch() {
   fi
 }
 
-# Checks <dir>'s gitwt.sh and _gitwt are really gitwt's files.
+# Checks <dir>'s files are really gitwt's (a failed download can leave an error page).
 check_files() {
+  local f
   grep -q '^gitwt() {' "$1/gitwt.sh" || fail "$1/gitwt.sh isn't gitwt. $2"
   grep -q '^#compdef gitwt' "$1/_gitwt" || fail "$1/_gitwt isn't gitwt's completion file. $2"
+  for f in "${FILES[@]}"; do
+    case "$f" in
+      lib/*.sh) grep -q '^# gitwt: ' "$1/$f" || fail "$1/$f isn't part of gitwt. $2" ;;
+      lib/help.txt) grep -q '^gitwt ' "$1/$f" || fail "$1/$f isn't gitwt's help. $2" ;;
+    esac
+  done
 }
 
 # Sets SOURCE_DIR: a clone, if gitwt.sh and _gitwt sit next to this script (followed
@@ -145,6 +152,7 @@ find_source() {
     echo "From: $RAW_URL"
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gitwt-install.XXXXXX")" || fail "could not create a temporary folder."
     for f in "${FILES[@]}"; do
+      mkdir -p "$(dirname "$TMP_DIR/$f")" || fail "could not create a temporary folder."
       fetch "$RAW_URL/$f" "$TMP_DIR/$f" \
         || fail "could not download $f from $RAW_URL. Check your connection, and that '$ref' is a gitwt branch or tag."
     done
@@ -201,6 +209,7 @@ install_files() {
       # Copy next to it, then rename over it: works even when the old file is read-only
       # (A link to nothing, say to a deleted clone, is replaced too.)
       PARTIAL="$dest.new.$$"
+      mkdir -p "$(dirname "$dest")" || fail "could not create $(dirname "$dest")."
       cp "$src" "$PARTIAL" || fail "could not write to $INSTALL_DIR."
       mv -f "$PARTIAL" "$dest" || fail "could not replace $dest."
       PARTIAL=""

@@ -10,6 +10,34 @@
 #   `local path` empties PATH.
 # - Functions use `local` and set the caller's variables (rows, t_*, f_*) instead of
 #   printing, to avoid subshells. GITWT_TEST_SHELL=zsh ./run_tests.sh runs the tests in zsh.
+#
+# Files: this one holds everything about git and worktrees, in these sections:
+#   entry point · repo and worktree records · where new worktrees go · naming a worktree
+#   · remotes and fetching · gitwt new (deciding, adding the worktree) · setting up new
+#   worktrees · gitwt switch · gitwt remove · gitwt move · gitwt list
+# lib/ holds the generic pieces, each tested on its own (test/lib_*.bats): args.sh
+# (argument parsing, suggestions), text.sh (quoting, padding, tables) and paths.sh
+# (paths, folders, files). lib/help.txt is the text `gitwt help` prints.
+
+# Where gitwt.sh is (through symlinks), so it can load the rest of gitwt from lib/ next to it
+if [[ -n "${BASH_VERSION:-}" ]]; then _GITWT_DIR="${BASH_SOURCE[0]}"; else eval '_GITWT_DIR="${(%):-%x}"'; fi
+while [[ -L "$_GITWT_DIR" ]]; do
+  _gitwt_link="$(readlink "$_GITWT_DIR")"
+  if [[ "$_gitwt_link" == /* ]]; then _GITWT_DIR="$_gitwt_link"; else _GITWT_DIR="$(dirname "$_GITWT_DIR")/$_gitwt_link"; fi
+done
+unset _gitwt_link
+_GITWT_DIR="$(cd "$(dirname "$_GITWT_DIR")" && pwd -P)"
+for _gitwt_lib in args text paths; do
+  # shellcheck source=/dev/null
+  if [[ -f "$_GITWT_DIR/lib/$_gitwt_lib.sh" ]]; then source "$_GITWT_DIR/lib/$_gitwt_lib.sh"
+  else echo "gitwt: $_GITWT_DIR/lib/$_gitwt_lib.sh is missing. Reinstall gitwt: https://ashikahmad.github.io/gitwt/docs/#install" >&2
+  fi
+done
+unset _gitwt_lib
+
+# -----------------------------------------------------------------------------
+# MARK: - entry point
+# -----------------------------------------------------------------------------
 
 gitwt() {
   local GITWT_VERSION="0.2.0"
@@ -37,9 +65,80 @@ gitwt() {
   esac
 }
 
+_GITWT_COMMANDS=(new switch remove move list version help)
+
+# Prints a command's usage and what it does. Aliases give their command's usage. Returns 1
+# for anything that isn't a command.
+_gitwt_usage() {
+  case "$1" in
+    new)
+      echo "Usage: gitwt new <branch> [--from <base>] [--fetch]"
+      echo "Makes sure <branch> has a worktree, then cd's into it. <remote>/<branch> means that"
+      echo "remote's branch. --from sets where a new branch starts; --fetch fetches first." ;;
+    switch|sw)
+      echo "Usage: gitwt switch <branch>      (alias: sw)"
+      echo "cd's into that branch's worktree. To go to a folder, use cd." ;;
+    remove|rm)
+      echo "Usage: gitwt remove <branch or path> [--branch] [--force]      (alias: rm)"
+      echo "Removes that worktree. --branch also deletes the branch, only if no commits would be"
+      echo "lost; --force goes ahead even if files or (with --branch) commits are lost." ;;
+    move|mv)
+      echo "Usage: gitwt move <branch or path> [<new path>]      (alias: mv)"
+      echo "Moves that worktree to <new path>, or to where gitwt.path puts the branch." ;;
+    list|ls)
+      echo "Usage: gitwt list [-l | -s]      (alias: ls)"
+      echo "Shows every worktree. -l adds each one's changes; -s is branch and path only." ;;
+    version)
+      echo "Usage: gitwt version      (also: gitwt -v, gitwt --version)"
+      echo "Prints the gitwt version." ;;
+    help)
+      echo "Usage: gitwt help [<command>]      (also: gitwt -h, gitwt --help, gitwt <command> --help)"
+      echo "Prints the command summary, or one command's usage." ;;
+    *) return 1 ;;
+  esac
+}
+
+_gitwt_unknown_command() {
+  local close
+  close="$(_gitwt_closest "$1" "${_GITWT_COMMANDS[@]}")"
+  echo "Error: unknown command '$1'." >&2
+  [[ -n "$close" ]] && echo "Did you mean: gitwt $close" >&2
+  echo "Commands: new, switch (sw), remove (rm), move (mv), list (ls), version, help" >&2
+  return 1
+}
+
+_gitwt_version() {
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args version 0 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  echo "gitwt $GITWT_VERSION"
+}
+
+_gitwt_help() {
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args help 1 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  if (( ${#pos[@]} > 0 )); then
+    set -- "${pos[@]}"
+    _gitwt_usage "$1" || _gitwt_unknown_command "$1"
+    return
+  fi
+  if [[ -f "$_GITWT_DIR/lib/help.txt" ]]; then
+    cat "$_GITWT_DIR/lib/help.txt"
+  else
+    echo "gitwt: $_GITWT_DIR/lib/help.txt is missing. Reinstall gitwt, or see https://ashikahmad.github.io/gitwt/docs/" >&2
+    return 1
+  fi
+}
+
 # -----------------------------------------------------------------------------
-# MARK: - helpers
+# MARK: - repo and worktree records
 # -----------------------------------------------------------------------------
+
+# Fails unless the current folder is inside a git repo.
+_gitwt_require_repo() {
+  git rev-parse --git-dir >/dev/null 2>&1 && return 0
+  echo "Error: not inside a git repo." >&2
+  return 1
+}
 
 _gitwt_main_repo_root() {
   # Always returns the main repo root, whether called from main or a worktree
@@ -47,26 +146,101 @@ _gitwt_main_repo_root() {
     | awk 'NR==1 { sub(/^worktree /, ""); print; exit }'
 }
 
+# Reads `git worktree list --porcelain` once into the caller's `rows` array and `main_root`.
+# Each row is label (what `list` shows), path, kind (branch, detached, stale or bare), HEAD
+# commit, lock state (`locked` or empty) and branch (also kept for a stale worktree; empty
+# when detached or bare), joined by $_GITWT_US.
+_gitwt_read_worktrees() {
+  local line wt="" head="" branch="" kind="" locked="" us="$_GITWT_US"
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) wt="${line#worktree }"; [[ -z "$main_root" ]] && main_root="$wt" ;;
+      "HEAD "*)     head="${line#HEAD }" ;;
+      "branch "*)   branch="${line#branch refs/heads/}" ;;
+      "bare")       kind="bare" ;;
+      "locked"*)    locked="locked" ;;
+      "")
+        if [[ -n "$wt" ]]; then
+          if [[ ! -d "$wt" ]]; then rows+=("(stale)$us$wt${us}stale$us$head$us$locked$us$branch")
+          elif [[ "$kind" == bare ]]; then rows+=("(bare)$us$wt${us}bare$us$us$locked$us")
+          elif [[ -n "$branch" ]]; then rows+=("$branch$us$wt${us}branch$us$head$us$locked$us$branch")
+          else rows+=("(detached:${head:0:7})$us$wt${us}detached$us$head$us$locked$us")
+          fi
+        fi
+        wt=""; head=""; branch=""; kind=""; locked="" ;;
+    esac
+  done < <(git worktree list --porcelain 2>/dev/null)
+}
+
+# Sets the caller's `f_label`, `f_path`, `f_kind`, `f_head`, `f_locked` and `f_branch` from
+# a row.
+_gitwt_row_fields() {
+  local rest="$1" us="$_GITWT_US"
+  f_label="${rest%%"$us"*}";  rest="${rest#*"$us"}"
+  f_path="${rest%%"$us"*}";   rest="${rest#*"$us"}"
+  f_kind="${rest%%"$us"*}";   rest="${rest#*"$us"}"
+  f_head="${rest%%"$us"*}";   rest="${rest#*"$us"}"
+  f_locked="${rest%%"$us"*}"; f_branch="${rest#*"$us"}"
+}
+
+# Sets the caller's `current` to the worktree you're in: the deepest one containing the
+# current folder. Sets a variable rather than printing, to avoid a subshell.
+_gitwt_current_worktree() {
+  local here="$PWD" here_physical entry f_label f_path f_kind f_head f_locked f_branch
+  current=""
+  here_physical="$(pwd -P)"
+  for entry in "$@"; do
+    _gitwt_row_fields "$entry"
+    if [[ "$here" == "$f_path" || "$here" == "$f_path/"* || "$here_physical" == "$f_path" || "$here_physical" == "$f_path/"* ]]; then
+      (( ${#f_path} > ${#current} )) && current="$f_path"
+    fi
+  done
+  return 0
+}
+
+# Prints the path of a worktree record for local <branch>, live or stale, or nothing.
+_gitwt_record_of_branch() {
+  git worktree list --porcelain 2>/dev/null | GITWT_TARGET="refs/heads/$1" awk '
+    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
+    /^worktree / { path = substr($0, 10) }
+    /^branch /   { if (substr($0, 8) == target) { print path; exit } }
+  '
+}
+
+# Prints the branch checked out at a registered worktree path (empty if detached).
+# Returns 1 if this repo has no worktree at that path.
+_gitwt_worktree_owner() {
+  local target="$1" line wt=""
+
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) wt="${line#worktree }" ;;
+      "branch "*)   [[ "$wt" == "$target" ]] && { echo "${line#branch refs/heads/}"; return 0; } ;;
+      "detached")   [[ "$wt" == "$target" ]] && return 0 ;;
+    esac
+  done < <(git worktree list --porcelain)
+
+  return 1
+}
+
+# Whether the worktree registered at <path> is locked.
+_gitwt_is_locked() {
+  # ENVIRON, not -v: awk -v would expand backslashes in the path
+  git worktree list --porcelain | GITWT_TARGET="$1" awk '
+    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
+    /^worktree / { path = substr($0, 10) }
+    /^locked/    { if (path == target) found = 1 }
+    END          { exit !found }
+  '
+}
+
+# -----------------------------------------------------------------------------
+# MARK: - where new worktrees go
+# -----------------------------------------------------------------------------
+
 # Flattens a branch name into one folder name, e.g. fix/a/b → fix-a-b
 _gitwt_branch_slug() {
   echo "${1//\//-}"
-}
-
-# Resolves ".", ".." and repeated or trailing slashes in an absolute path,
-# without touching the filesystem (the path usually doesn't exist yet)
-_gitwt_normalize_path() {
-  printf '%s\n' "$1" | awk '{
-    n = split($0, parts, "/")
-    depth = 0
-    for (i = 1; i <= n; i++) {
-      if (parts[i] == "" || parts[i] == ".") continue
-      if (parts[i] == "..") { if (depth > 0) depth--; continue }
-      stack[++depth] = parts[i]
-    }
-    out = ""
-    for (i = 1; i <= depth; i++) out = out "/" stack[i]
-    print (out == "" ? "/" : out)
-  }'
 }
 
 # Generates the target path for new worktrees from the `gitwt.path` git config
@@ -120,36 +294,6 @@ _gitwt_generate_path() {
   _gitwt_normalize_path "$resolved"
 }
 
-# A worktree inside the main repo shows up there as untracked unless it's ignored
-_gitwt_note_if_untracked_in_repo() {
-  local worktree_path="$1"
-
-  local main_root
-  main_root="$(_gitwt_main_repo_root)"
-  [[ "$worktree_path" == "$main_root/"* ]] || return 0
-  git -C "$main_root" check-ignore -q "$worktree_path" && return 0
-
-  local rel="${worktree_path#"$main_root/"}"
-  echo "Note: $rel is inside the main repo and not ignored, so it shows as untracked there." >&2
-  echo "To hide it on this machine, run in the main repo: echo '${rel%%/*}/' >> .git/info/exclude" >&2
-}
-
-# Prints the branch checked out at a registered worktree path (empty if detached).
-# Returns 1 if this repo has no worktree at that path.
-_gitwt_worktree_owner() {
-  local target="$1" line wt=""
-
-  while IFS= read -r line; do
-    case "$line" in
-      "worktree "*) wt="${line#worktree }" ;;
-      "branch "*)   [[ "$wt" == "$target" ]] && { echo "${line#branch refs/heads/}"; return 0; } ;;
-      "detached")   [[ "$wt" == "$target" ]] && return 0 ;;
-    esac
-  done < <(git worktree list --porcelain)
-
-  return 1
-}
-
 # Says what already occupies the path a new worktree needs
 _gitwt_explain_existing_path() {
   local branch="$1" worktree_path="$2"
@@ -185,287 +329,23 @@ _gitwt_explain_existing_path() {
   echo "Tip: move it out of the way, or run 'gitwt list' to see all registered worktrees." >&2
 }
 
-# Prints the files in <dir> that a .worktreeinclude lists and git ignores, NUL-separated.
-# The list is <dir>/.worktreeinclude, or <include-file> when given.
-_gitwt_included_files() {
-  local dir="$1" include="${2:-$1/.worktreeinclude}"
-  [[ -f "$include" ]] || return 0
-  git -C "$dir" ls-files -z --others --ignored --exclude-from="$include" 2>/dev/null \
-    | git -C "$dir" check-ignore -z --stdin 2>/dev/null
-  return 0
-}
+# A worktree inside the main repo shows up there as untracked unless it's ignored
+_gitwt_note_if_untracked_in_repo() {
+  local worktree_path="$1"
 
-# Copies the included files from <source> to <dest>. Anything already at <dest> is left alone.
-# Returns non-zero if any file could not be copied.
-_gitwt_copy_included() {
-  local source_dir="$1" dest_dir="$2" file copied=0 skipped=0 failed=0
-
-  while IFS= read -r -d '' file; do
-    if [[ -e "$dest_dir/$file" || -L "$dest_dir/$file" ]]; then
-      skipped=$((skipped + 1))
-    elif mkdir -p "$(dirname "$dest_dir/$file")" && cp -Pp "$source_dir/$file" "$dest_dir/$file"; then
-      copied=$((copied + 1))
-    else
-      echo "Warning: could not copy '$file'." >&2
-      failed=$((failed + 1))
-    fi
-  done < <(_gitwt_included_files "$source_dir")
-
-  (( copied > 0 ))  && echo "Copied $copied file(s) listed in .worktreeinclude."
-  (( skipped > 0 )) && echo "Skipped $skipped listed file(s) already there."
-  if (( failed > 0 )); then
-    echo "Error: worktree added, but $failed file(s) listed in .worktreeinclude weren't copied." >&2
-    return 1
-  fi
-  return 0
-}
-
-# Runs the setup script inside <worktree>. The script is the file named by `gitwt.postCreate`
-# (a path relative to the worktree root) or, when that isn't set, .gitwt/post-create. Setting it
-# to an empty value turns setup off. The script comes from the repo, so it only runs once this
-# exact version is approved; the approval is stored as its hash in the repo's local git config.
-# Returns non-zero if the script failed, or if the configured script can't be used.
-_gitwt_run_post_create() {
-  local worktree="$1" branch="$2" main_root="$3"
-  local rel configured=0
-
-  if rel="$(git -C "$worktree" config --get gitwt.postCreate)"; then
-    configured=1
-    [[ -n "$rel" ]] || return 0
-  else
-    rel=".gitwt/post-create"
-  fi
-
-  local script="$worktree/$rel"
-
-  if (( configured )); then
-    case "/$rel/" in
-      //*|*/../*)
-        echo "Warning: gitwt.postCreate must be a path inside the repo, not '$rel'. No setup script was run." >&2
-        return 1 ;;
-    esac
-    if [[ ! -f "$script" ]]; then
-      echo "Warning: gitwt.postCreate is set to '$rel', but that file doesn't exist in the new worktree. No setup script was run." >&2
-      return 1
-    fi
-    if [[ ! -x "$script" ]]; then
-      echo "Warning: gitwt.postCreate is set to '$rel', but that file isn't executable. No setup script was run." >&2
-      return 1
-    fi
-  else
-    [[ -f "$script" ]] || return 0
-    if [[ ! -x "$script" ]]; then
-      echo "Note: $rel is not executable, skipping it." >&2
-      return 0
-    fi
-  fi
-
-  local script_hash answer
-  script_hash="$(git -C "$worktree" hash-object --no-filters "$script")"
-  if [[ "$(git -C "$worktree" config --get gitwt.postCreateApproved)" != "$script_hash" ]]; then
-    if [[ ! -t 0 ]]; then
-      echo "Note: $rel is not approved, so it was skipped." >&2
-      echo "To approve this version: git config gitwt.postCreateApproved $script_hash" >&2
-      echo "To run it by hand: (cd $(_gitwt_shq "$worktree") && $(_gitwt_shq "./$rel"))" >&2
-      return 0
-    fi
-    printf "This repo has a setup script that hasn't been approved: %s\n" "$script"
-    printf "Review it first if you're unsure. Run it now and whenever it's unchanged? [y/N] "
-    read -r answer
-    case "$answer" in
-      y|Y|yes) git -C "$worktree" config --local gitwt.postCreateApproved "$script_hash" ;;
-      *)       echo "Skipped $rel."; return 0 ;;
-    esac
-  fi
-
-  echo "Running $rel..."
-  if ! ( cd "$worktree" && GITWT_BRANCH="$branch" GITWT_WORKTREE="$worktree" GITWT_MAIN_ROOT="$main_root" "$script" ); then
-    echo "Warning: $rel failed. The worktree was still created." >&2
-    return 1
-  fi
-}
-
-# Sets up a worktree that was just added, then cd's into it. Runs from the caller's directory.
-_gitwt_finish_new() {
-  local worktree="$1" branch="$2" main_root setup_status=0
+  local main_root
   main_root="$(_gitwt_main_repo_root)"
+  [[ "$worktree_path" == "$main_root/"* ]] || return 0
+  git -C "$main_root" check-ignore -q "$worktree_path" && return 0
 
-  _gitwt_note_if_untracked_in_repo "$worktree"
-  _gitwt_copy_included "$main_root" "$worktree" || setup_status=1
-  _gitwt_run_post_create "$worktree" "$branch" "$main_root" || setup_status=1
-
-  echo "Done! Switching into it now..."
-  cd "$worktree" || return 1
-  return $setup_status
+  local rel="${worktree_path#"$main_root/"}"
+  echo "Note: $rel is inside the main repo and not ignored, so it shows as untracked there." >&2
+  echo "To hide it on this machine, run in the main repo: echo '${rel%%/*}/' >> .git/info/exclude" >&2
 }
 
 # -----------------------------------------------------------------------------
-# MARK: - arguments and targets
+# MARK: - naming a worktree: <target>
 # -----------------------------------------------------------------------------
-
-_GITWT_COMMANDS=(new switch remove move list version help)
-
-# Prints a command's usage and what it does. Aliases give their command's usage. Returns 1
-# for anything that isn't a command.
-_gitwt_usage() {
-  case "$1" in
-    new)
-      echo "Usage: gitwt new <branch> [--from <base>] [--fetch]"
-      echo "Makes sure <branch> has a worktree, then cd's into it. <remote>/<branch> means that"
-      echo "remote's branch. --from sets where a new branch starts; --fetch fetches first." ;;
-    switch|sw)
-      echo "Usage: gitwt switch <branch>      (alias: sw)"
-      echo "cd's into that branch's worktree. To go to a folder, use cd." ;;
-    remove|rm)
-      echo "Usage: gitwt remove <branch or path> [--branch] [--force]      (alias: rm)"
-      echo "Removes that worktree. --branch also deletes the branch, only if no commits would be"
-      echo "lost; --force goes ahead even if files or (with --branch) commits are lost." ;;
-    move|mv)
-      echo "Usage: gitwt move <branch or path> [<new path>]      (alias: mv)"
-      echo "Moves that worktree to <new path>, or to where gitwt.path puts the branch." ;;
-    list|ls)
-      echo "Usage: gitwt list [-l | -s]      (alias: ls)"
-      echo "Shows every worktree. -l adds each one's changes; -s is branch and path only." ;;
-    version)
-      echo "Usage: gitwt version      (also: gitwt -v, gitwt --version)"
-      echo "Prints the gitwt version." ;;
-    help)
-      echo "Usage: gitwt help [<command>]      (also: gitwt -h, gitwt --help, gitwt <command> --help)"
-      echo "Prints the command summary, or one command's usage." ;;
-    *) return 1 ;;
-  esac
-}
-
-# Fails with <message> and the command's usage, on stderr.
-_gitwt_usage_error() {
-  echo "Error: $2" >&2
-  _gitwt_usage "$1" >&2
-  return 1
-}
-
-# Parses a command's arguments. Call as:
-#   _gitwt_parse_args <command> <max positional> <flag>... -- "$@"
-# A flag is `--fetch`, `--from=` (takes a value) or `-l|--long` (several spellings). Sets the
-# caller's `pos` array (the arguments) and `opts` associative array, keyed by the flag's last
-# spelling without dashes (`opts[from]`, `opts[long]`). Returns 2 after printing the usage for
-# -h or --help, and 1 after an error.
-_gitwt_parse_args() {
-  local cmd="$1" max="$2"
-  shift 2
-  local -a flags
-  flags=()
-  while (( $# > 0 )) && [[ "$1" != "--" ]]; do flags+=("$1"); shift; done
-  shift
-
-  local a name val has_val f spellings key takes found only_args=0
-  while (( $# > 0 )); do
-    a="$1"; shift
-    if (( only_args )) || [[ "$a" != -?* ]]; then
-      pos+=("$a"); continue
-    fi
-    case "$a" in
-      --) only_args=1; continue ;;
-      -h|--help) _gitwt_usage "$cmd"; return 2 ;;
-    esac
-
-    name="${a%%=*}" val="" has_val=0
-    [[ "$a" == *=* ]] && { val="${a#*=}"; has_val=1; }
-    found=0
-    for f in "${flags[@]}"; do
-      spellings="${f%=}"
-      [[ "|$spellings|" == *"|$name|"* ]] || continue
-      found=1
-      takes=0; [[ "$f" == *= ]] && takes=1
-      key="${spellings##*|}"; key="${key#-}"; key="${key#-}"
-      break
-    done
-    (( found )) || { _gitwt_usage_error "$cmd" "unknown option '$name'."; return 1; }
-
-    if (( takes )); then
-      if (( ! has_val )); then
-        if (( $# == 0 )) || [[ -z "$1" || "$1" == -* ]]; then
-          _gitwt_usage_error "$cmd" "$name needs a value."; return 1
-        fi
-        val="$1"; shift
-      elif [[ -z "$val" ]]; then
-        _gitwt_usage_error "$cmd" "$name needs a value."; return 1
-      fi
-      if [[ -n "${opts[$key]+x}" && "${opts[$key]}" != "$val" ]]; then
-        _gitwt_usage_error "$cmd" "$name was given twice, as '${opts[$key]}' and '$val'."; return 1
-      fi
-      opts[$key]="$val"
-    else
-      (( has_val )) && { _gitwt_usage_error "$cmd" "$name doesn't take a value."; return 1; }
-      opts[$key]=1
-    fi
-  done
-
-  if (( ${#pos[@]} > max )); then
-    _gitwt_usage_error "$cmd" "too many arguments."; return 1
-  fi
-  return 0
-}
-
-# Fails unless the current folder is inside a git repo.
-_gitwt_require_repo() {
-  git rev-parse --git-dir >/dev/null 2>&1 && return 0
-  echo "Error: not inside a git repo." >&2
-  return 1
-}
-
-# Prints the command closest to <typo>, if there's one clear match (edit distance 1 or 2,
-# with swapped letters counting as 1, and no tie).
-_gitwt_closest_command() {
-  printf '%s\n' "${_GITWT_COMMANDS[@]}" | awk -v typo="$1" '
-    function dist(a, b,   i, j, la, lb, d, cost, v) {
-      la = length(a); lb = length(b)
-      for (i = 0; i <= la; i++) d[i, 0] = i
-      for (j = 0; j <= lb; j++) d[0, j] = j
-      for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
-        cost = substr(a, i, 1) == substr(b, j, 1) ? 0 : 1
-        v = d[i-1, j] + 1
-        if (d[i, j-1] + 1 < v) v = d[i, j-1] + 1
-        if (d[i-1, j-1] + cost < v) v = d[i-1, j-1] + cost
-        if (i > 1 && j > 1 && substr(a, i, 1) == substr(b, j-1, 1) && substr(a, i-1, 1) == substr(b, j, 1) && d[i-2, j-2] + 1 < v) v = d[i-2, j-2] + 1
-        d[i, j] = v
-      }
-      return d[la, lb]
-    }
-    { n = dist(typo, $0); if (n < best || best == "") { best = n; name = $0; ties = 0 } else if (n == best) ties++ }
-    END { if (best != "" && best <= 2 && !ties) print name }
-  '
-}
-
-# Quotes <string> for pasting into a shell, only when it needs it.
-_gitwt_shq() {
-  if [[ "$1" =~ ^[A-Za-z0-9_./@%+=:,-]+$ ]]; then printf '%s' "$1"; else _gitwt_quote "$1"; fi
-}
-
-# Whether <arg> is written as a path: . .. or starting with / ./ ../ ~. Anything else is a
-# branch name.
-_gitwt_is_path() {
-  case "$1" in
-    .|..|/*|./*|../*|"~"|"~/"*) return 0 ;;
-  esac
-  return 1
-}
-
-# Prints <path> as an absolute path, with ~ expanded and . and .. resolved, without
-# following symlinks.
-_gitwt_abs_path() {
-  local p="$1"
-  case "$p" in
-    "~") p="$HOME" ;;
-    "~/"*) p="$HOME/${p#"~/"}" ;;
-  esac
-  [[ "$p" == /* ]] || p="$PWD/$p"
-  _gitwt_normalize_path "$p"
-}
-
-# Prints the physical path of an existing folder, or nothing.
-_gitwt_physical() {
-  [[ -d "$1" ]] && (cd "$1" 2>/dev/null && pwd -P)
-}
 
 # Finds the worktree <target> names, for <command> (switch, remove or move). On success sets
 # the caller's t_path, t_branch (empty when detached), t_kind (branch, detached or stale),
@@ -611,6 +491,10 @@ _gitwt_explain_no_worktree() {
   echo "To see them all: gitwt list" >&2
 }
 
+# -----------------------------------------------------------------------------
+# MARK: - remotes and fetching
+# -----------------------------------------------------------------------------
+
 # If <name> starts with a configured remote's name and a slash, sets _gitwt_remote and
 # _gitwt_rest (the part after the slash) and returns 0. The longest remote name wins.
 _gitwt_split_remote() {
@@ -622,29 +506,6 @@ _gitwt_split_remote() {
   [[ -n "$best" ]] || return 1
   _gitwt_remote="$best" _gitwt_rest="${1#"$best/"}"
 }
-
-# -----------------------------------------------------------------------------
-# MARK: - subcommands
-# -----------------------------------------------------------------------------
-
-_gitwt_unknown_command() {
-  local close
-  close="$(_gitwt_closest_command "$1")"
-  echo "Error: unknown command '$1'." >&2
-  [[ -n "$close" ]] && echo "Did you mean: gitwt $close" >&2
-  echo "Commands: new, switch (sw), remove (rm), move (mv), list (ls), version, help" >&2
-  return 1
-}
-
-_gitwt_version() {
-  local -a pos; local -A opts; pos=()
-  _gitwt_parse_args version 0 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
-  echo "gitwt $GITWT_VERSION"
-}
-
-# -----------------------------------------------------------------------------
-# MARK: - gitwt new: remotes and fetching
-# -----------------------------------------------------------------------------
 
 # Prints the remote --fetch contacts when nothing else names one: checkout.defaultRemote if
 # set; else the only remote; else origin if it exists; else nothing.
@@ -680,6 +541,22 @@ _gitwt_remote_upstream() {
   up_ref="$(git for-each-ref --format='%(upstream)' "refs/heads/$1" 2>/dev/null)"
   up_remote="$(git config --get "branch.$1.remote" 2>/dev/null)"
   [[ "$up_ref" == refs/remotes/* && -n "$up_remote" && "$up_remote" != "." ]]
+}
+
+# Makes local <branch> track <remote>/<name>. Written to the config directly, since git
+# refuses --track for a remote branch its fetch config doesn't cover (a single-branch clone).
+_gitwt_set_upstream() {
+  local branch="$1" rname="$2" r
+  _gitwt_split_remote "$rname" || return 1
+  git config "branch.$branch.remote" "$_gitwt_remote" \
+    && git config "branch.$branch.merge" "refs/heads/$_gitwt_rest"
+}
+
+# Sets the caller's `ahead` and `behind`: commits in <a> not in <b>, and in <b> not in <a>.
+_gitwt_ahead_behind() {
+  local counts
+  counts="$(git rev-list --left-right --count "$1...$2" 2>/dev/null)" || { ahead=0; behind=0; return 1; }
+  ahead="${counts%%[[:space:]]*}"; behind="${counts##*[[:space:]]}"
 }
 
 # Fetches <remote> with --prune. Each <branch> after it is also fetched by name when the
@@ -724,249 +601,9 @@ _gitwt_fetch_tag() {
   return 1
 }
 
-# Sets the caller's `ahead` and `behind`: commits in <a> not in <b>, and in <b> not in <a>.
-_gitwt_ahead_behind() {
-  local counts
-  counts="$(git rev-list --left-right --count "$1...$2" 2>/dev/null)" || { ahead=0; behind=0; return 1; }
-  ahead="${counts%%[[:space:]]*}"; behind="${counts##*[[:space:]]}"
-}
-
 # -----------------------------------------------------------------------------
-# MARK: - gitwt new: adding the worktree
+# MARK: - gitwt new: deciding
 # -----------------------------------------------------------------------------
-
-# Prints where <branch>'s worktree goes, failing (with why) when that folder is taken.
-_gitwt_new_path() {
-  local wt_dir
-  wt_dir="$(_gitwt_generate_path "$1")" || return 1
-  if [[ -e "$wt_dir" || -L "$wt_dir" ]]; then
-    _gitwt_explain_existing_path "$1" "$wt_dir"
-    return 1
-  fi
-  printf '%s\n' "$wt_dir"
-}
-
-# Switches to the live worktree of local <branch> (NEW-1).
-_gitwt_new_switch() {
-  echo "'$1' already has a worktree — switching to it: $2"
-  cd "$2" || return 1
-}
-
-# Adds a worktree for existing local <branch>, first moving it to <target-commit> when given
-# (a fast-forward the caller has checked). If adding fails, the branch is put back. Once it's
-# added, prints <note> and sets <upstream> as the branch's upstream, when given.
-_gitwt_new_existing() {
-  local branch="$1" target="$2" note="${3:-}" upstream="${4:-}" wt_dir old
-  wt_dir="$(_gitwt_new_path "$branch")" || return 1
-  old="$(git rev-parse "refs/heads/$branch")"
-  if [[ -n "$target" ]]; then
-    git update-ref "refs/heads/$branch" "$target" "$old" || return 1
-  fi
-  echo "Creating a worktree for '$branch' at: $wt_dir"
-  if ! git worktree add "$wt_dir" "$branch"; then
-    [[ -n "$target" ]] && git update-ref "refs/heads/$branch" "$old" "$target"
-    return 1
-  fi
-  [[ -n "$note" ]] && echo "$note"
-  if [[ -n "$upstream" ]]; then
-    _gitwt_set_upstream "$branch" "$upstream" && echo "'$branch' now tracks '$upstream'."
-  fi
-  _gitwt_finish_new "$wt_dir" "$branch"
-}
-
-# Drops the record of local <branch>'s stale worktree at <path> (NEW-2), so a fresh one can
-# be added. Fails as RM-13 when it's locked.
-_gitwt_new_drop_stale() {
-  local branch="$1" wt_dir="$2"
-  if _gitwt_is_locked "$wt_dir"; then
-    _gitwt_explain_locked "'$branch' has a worktree record whose folder is gone, but it's locked" "$wt_dir"
-    return 1
-  fi
-  git worktree remove "$wt_dir" || return 1
-  echo "'$branch' had a worktree whose folder is gone; dropped that record: $wt_dir"
-}
-
-# Prints the path of a worktree record for local <branch>, live or stale, or nothing.
-_gitwt_record_of_branch() {
-  git worktree list --porcelain 2>/dev/null | GITWT_TARGET="refs/heads/$1" awk '
-    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
-    /^worktree / { path = substr($0, 10) }
-    /^branch /   { if (substr($0, 8) == target) { print path; exit } }
-  '
-}
-
-# Brings existing local <branch> to <remote-ref> (named <remote-name>) when that's safe, then
-# makes sure it has a worktree: NEW-14 to NEW-17b, and NEW-4. <set-upstream> is 1 to make
-# <branch> track <remote-ref> afterwards (NEW-19).
-_gitwt_new_match_remote() {
-  local branch="$1" rref="$2" rname="$3" set_upstream="$4"
-  local record ahead behind q
-  q="$(_gitwt_shq "$branch")"
-  record="$(_gitwt_record_of_branch "$branch")"
-  _gitwt_ahead_behind "refs/heads/$branch" "$rref"
-
-  if (( ahead > 0 && behind > 0 )); then
-    echo "Error: '$branch' and '$rname' have diverged ($ahead and $behind commits)." >&2
-    echo "For your local '$branch': gitwt new $q" >&2
-    echo "For '$rname' on a new branch: gitwt new <name> --from $(_gitwt_shq "$rname")" >&2
-    return 1
-  fi
-  if (( behind > 0 )) && [[ -n "$record" && -d "$record" ]]; then
-    echo "Error: '$branch' is checked out at $record, $behind commit(s) behind '$rname'." >&2
-    echo "To update it there: git -C $(_gitwt_shq "$record") merge --ff-only $(_gitwt_shq "$rname")" >&2
-    return 1
-  fi
-
-  local note=""
-  (( ahead > 0 )) && note="Note: '$branch' is $ahead commit(s) ahead of '$rname'; using your local '$branch'."
-  if [[ -n "$record" && -d "$record" ]]; then
-    [[ -n "$note" ]] && echo "$note"
-    if (( set_upstream )); then
-      _gitwt_set_upstream "$branch" "$rname" && echo "'$branch' now tracks '$rname'."
-    fi
-    _gitwt_new_switch "$branch" "$record"
-    return
-  fi
-  if [[ -n "$record" ]]; then
-    _gitwt_new_drop_stale "$branch" "$record" || return 1
-  fi
-
-  local target="" upstream=""
-  if (( behind > 0 )); then
-    target="$(git rev-parse "$rref")"
-    note="Fast-forwarded '$branch' by $behind commit(s) to '$rname'."
-  fi
-  (( set_upstream )) && upstream="$rname"
-  _gitwt_new_existing "$branch" "$target" "$note" "$upstream"
-}
-
-# Makes local <branch> track <remote>/<name>. Written to the config directly, since git
-# refuses --track for a remote branch its fetch config doesn't cover (a single-branch clone).
-_gitwt_set_upstream() {
-  local branch="$1" rname="$2" r
-  _gitwt_split_remote "$rname" || return 1
-  git config "branch.$branch.remote" "$_gitwt_remote" \
-    && git config "branch.$branch.merge" "refs/heads/$_gitwt_rest"
-}
-
-# Creates local <branch> tracking <remote-ref> (named <remote-name>) in a new worktree
-# (NEW-7, NEW-11). <stale> is 1 when that remote wasn't fetched in this run.
-_gitwt_new_track() {
-  local branch="$1" rname="$2" stale="$3" wt_dir when=""
-  (( stale )) && when=" (as of your last fetch)"
-  wt_dir="$(_gitwt_new_path "$branch")" || return 1
-  echo "Creating '$branch' tracking '$rname'$when at: $wt_dir"
-  git worktree add --no-track -b "$branch" "$wt_dir" "$rname" || return 1
-  _gitwt_set_upstream "$branch" "$rname"
-  _gitwt_finish_new "$wt_dir" "$branch"
-}
-
-# Creates new <branch> from <base-ref> (shown as <base-name>), with no upstream (NEW-25).
-_gitwt_new_branch() {
-  local branch="$1" base="$2" base_name="$3" wt_dir
-  wt_dir="$(_gitwt_new_path "$branch")" || return 1
-  echo "Creating new branch '$branch' from '$base_name' at: $wt_dir"
-  git worktree add --no-track -b "$branch" "$wt_dir" "$base" || return 1
-  _gitwt_finish_new "$wt_dir" "$branch"
-}
-
-# -----------------------------------------------------------------------------
-# MARK: - gitwt new
-# -----------------------------------------------------------------------------
-
-# Fails, with git's reason, unless <name> is a valid branch name (NEW-49).
-_gitwt_check_branch_name() {
-  local out
-  out="$(git check-ref-format --branch "$1" 2>&1)" && return 0
-  echo "Error: '$1' isn't a valid branch name: ${out#fatal: }" >&2
-  return 1
-}
-
-# NEW-22: when local branch <name> is also a known remote branch's <remote>/<x>, notes that
-# the local one is used.
-_gitwt_note_local_shadows() {
-  _gitwt_split_remote "$1" && git show-ref --verify --quiet "refs/remotes/$1" || return 0
-  echo "Note: using your local branch '$1', not the remote's '$_gitwt_rest'. To reach the remote's, rename yours: git branch -m $(_gitwt_shq "$1") <new-name>" >&2
-}
-
-# Resolves `--from <base>` in the order local branch, <remote>/<branch>, tag, commit. Sets the
-# caller's base_ref, base_kind (local, remote, tag, commit, or fetch-tag when it's only worth
-# looking for as a tag on the remote), base_remote and base_rest (for remote). <fetching> is 1
-# with --fetch, when a remote branch or tag that isn't known yet may still turn up.
-_gitwt_new_base() {
-  local b="$1" fetching="$2" sha r
-  local -a on
-  base_ref="" base_kind="" base_remote="" base_rest=""
-  if git show-ref --verify --quiet "refs/heads/$b"; then
-    base_ref="refs/heads/$b" base_kind=local
-    _gitwt_note_local_shadows "$b"
-    return 0
-  fi
-  if _gitwt_split_remote "$b"; then
-    base_remote="$_gitwt_remote" base_rest="$_gitwt_rest" base_kind=remote base_ref="refs/remotes/$b"
-    if [[ "$base_rest" == HEAD ]]; then
-      echo "Error: '$b' isn't a branch. Name the branch: --from $base_remote/<branch>" >&2
-      return 1
-    fi
-    if (( ! fetching )) && ! git show-ref --verify --quiet "$base_ref"; then
-      echo "Error: '$base_rest' is not on '$base_remote' as of your last fetch." >&2
-      echo "To fetch first: add --fetch" >&2
-      return 1
-    fi
-    return 0
-  fi
-  if git show-ref --verify --quiet "refs/tags/$b"; then
-    base_ref="refs/tags/$b" base_kind=tag
-    return 0
-  fi
-  if sha="$(git rev-parse --verify --quiet "$b^{commit}" 2>/dev/null)"; then
-    base_ref="$sha" base_kind=commit
-    return 0
-  fi
-  on=()
-  while IFS= read -r r; do [[ -n "$r" ]] && on+=("$r"); done < <(_gitwt_remotes_having "$b")
-  if (( ${#on[@]} > 0 )); then
-    echo "Error: there's no local branch '$b'; '${on[@]:0:1}' has one." >&2
-    for r in "${on[@]}"; do
-      echo "To start from it: --from $r/$(_gitwt_shq "$b")$( (( fetching )) && echo " --fetch")" >&2
-    done
-    return 1
-  fi
-  if (( fetching )); then
-    base_kind=fetch-tag base_ref="refs/tags/$b"
-    return 0
-  fi
-  echo "Error: --from '$b': no branch, remote branch, tag or commit by that name." >&2
-  return 1
-}
-
-# The start of a new branch with --fetch (NEW-33 to NEW-35): sets the caller's base_ref and
-# base_name to local branch <base> or its upstream, whichever contains the other.
-_gitwt_new_fetched_base() {
-  local bb="$1" branch="$2" up_ref up_remote u ahead behind
-  if ! _gitwt_remote_upstream "$bb"; then
-    echo "Note: '$bb' has no remote upstream; starting from your local '$bb'." >&2
-    return 0
-  fi
-  u="${up_ref#refs/remotes/}"
-  if ! git show-ref --verify --quiet "$up_ref"; then
-    echo "Note: '$u' no longer exists; starting from your local '$bb'." >&2
-    return 0
-  fi
-  _gitwt_ahead_behind "refs/heads/$bb" "$up_ref"
-  if (( ahead > 0 && behind > 0 )); then
-    echo "Error: '$bb' and '$u' have diverged ($ahead and $behind commits)." >&2
-    echo "To start from '$u': gitwt new $(_gitwt_shq "$branch") --from $(_gitwt_shq "$u")" >&2
-    echo "To start from your '$bb': gitwt new $(_gitwt_shq "$branch") --from $(_gitwt_shq "$bb")" >&2
-    return 1
-  fi
-  if (( behind > 0 )); then
-    echo "'$bb' is $behind commit(s) behind '$u'; starting from '$u'."
-    base_ref="$up_ref" base_name="$u"
-  else
-    echo "Starting from '$bb', which has everything in '$u'."
-  fi
-}
 
 _gitwt_new() {
   local -a pos; local -A opts; pos=()
@@ -1093,6 +730,72 @@ _gitwt_new() {
   esac
 }
 
+# Fails, with git's reason, unless <name> is a valid branch name (NEW-49).
+_gitwt_check_branch_name() {
+  local out
+  out="$(git check-ref-format --branch "$1" 2>&1)" && return 0
+  echo "Error: '$1' isn't a valid branch name: ${out#fatal: }" >&2
+  return 1
+}
+
+# NEW-22: when local branch <name> is also a known remote branch's <remote>/<x>, notes that
+# the local one is used.
+_gitwt_note_local_shadows() {
+  _gitwt_split_remote "$1" && git show-ref --verify --quiet "refs/remotes/$1" || return 0
+  echo "Note: using your local branch '$1', not the remote's '$_gitwt_rest'. To reach the remote's, rename yours: git branch -m $(_gitwt_shq "$1") <new-name>" >&2
+}
+
+# Resolves `--from <base>` in the order local branch, <remote>/<branch>, tag, commit. Sets the
+# caller's base_ref, base_kind (local, remote, tag, commit, or fetch-tag when it's only worth
+# looking for as a tag on the remote), base_remote and base_rest (for remote). <fetching> is 1
+# with --fetch, when a remote branch or tag that isn't known yet may still turn up.
+_gitwt_new_base() {
+  local b="$1" fetching="$2" sha r
+  local -a on
+  base_ref="" base_kind="" base_remote="" base_rest=""
+  if git show-ref --verify --quiet "refs/heads/$b"; then
+    base_ref="refs/heads/$b" base_kind=local
+    _gitwt_note_local_shadows "$b"
+    return 0
+  fi
+  if _gitwt_split_remote "$b"; then
+    base_remote="$_gitwt_remote" base_rest="$_gitwt_rest" base_kind=remote base_ref="refs/remotes/$b"
+    if [[ "$base_rest" == HEAD ]]; then
+      echo "Error: '$b' isn't a branch. Name the branch: --from $base_remote/<branch>" >&2
+      return 1
+    fi
+    if (( ! fetching )) && ! git show-ref --verify --quiet "$base_ref"; then
+      echo "Error: '$base_rest' is not on '$base_remote' as of your last fetch." >&2
+      echo "To fetch first: add --fetch" >&2
+      return 1
+    fi
+    return 0
+  fi
+  if git show-ref --verify --quiet "refs/tags/$b"; then
+    base_ref="refs/tags/$b" base_kind=tag
+    return 0
+  fi
+  if sha="$(git rev-parse --verify --quiet "$b^{commit}" 2>/dev/null)"; then
+    base_ref="$sha" base_kind=commit
+    return 0
+  fi
+  on=()
+  while IFS= read -r r; do [[ -n "$r" ]] && on+=("$r"); done < <(_gitwt_remotes_having "$b")
+  if (( ${#on[@]} > 0 )); then
+    echo "Error: there's no local branch '$b'; '${on[@]:0:1}' has one." >&2
+    for r in "${on[@]}"; do
+      echo "To start from it: --from $r/$(_gitwt_shq "$b")$( (( fetching )) && echo " --fetch")" >&2
+    done
+    return 1
+  fi
+  if (( fetching )); then
+    base_kind=fetch-tag base_ref="refs/tags/$b"
+    return 0
+  fi
+  echo "Error: --from '$b': no branch, remote branch, tag or commit by that name." >&2
+  return 1
+}
+
 # NEW-1 to NEW-5: <branch> is a local branch.
 _gitwt_new_local() {
   local branch="$1" fetch="$2" record up_ref up_remote r
@@ -1208,6 +911,34 @@ _gitwt_new_bare() {
   _gitwt_new_branch "$branch" "$base_ref" "$base_name"
 }
 
+# The start of a new branch with --fetch (NEW-33 to NEW-35): sets the caller's base_ref and
+# base_name to local branch <base> or its upstream, whichever contains the other.
+_gitwt_new_fetched_base() {
+  local bb="$1" branch="$2" up_ref up_remote u ahead behind
+  if ! _gitwt_remote_upstream "$bb"; then
+    echo "Note: '$bb' has no remote upstream; starting from your local '$bb'." >&2
+    return 0
+  fi
+  u="${up_ref#refs/remotes/}"
+  if ! git show-ref --verify --quiet "$up_ref"; then
+    echo "Note: '$u' no longer exists; starting from your local '$bb'." >&2
+    return 0
+  fi
+  _gitwt_ahead_behind "refs/heads/$bb" "$up_ref"
+  if (( ahead > 0 && behind > 0 )); then
+    echo "Error: '$bb' and '$u' have diverged ($ahead and $behind commits)." >&2
+    echo "To start from '$u': gitwt new $(_gitwt_shq "$branch") --from $(_gitwt_shq "$u")" >&2
+    echo "To start from your '$bb': gitwt new $(_gitwt_shq "$branch") --from $(_gitwt_shq "$bb")" >&2
+    return 1
+  fi
+  if (( behind > 0 )); then
+    echo "'$bb' is $behind commit(s) behind '$u'; starting from '$u'."
+    base_ref="$up_ref" base_name="$u"
+  else
+    echo "Starting from '$bb', which has everything in '$u'."
+  fi
+}
+
 # NEW-10, NEW-39: --from with a branch a remote already has.
 _gitwt_new_explain_exists() {
   local branch="$1" remote="$2" fetched="$3"
@@ -1230,6 +961,249 @@ _gitwt_new_explain_no_fetch_remote() {
   echo "Or without fetching: gitwt new $q" >&2
 }
 
+# -----------------------------------------------------------------------------
+# MARK: - gitwt new: adding the worktree
+# -----------------------------------------------------------------------------
+
+# Brings existing local <branch> to <remote-ref> (named <remote-name>) when that's safe, then
+# makes sure it has a worktree: NEW-14 to NEW-17b, and NEW-4. <set-upstream> is 1 to make
+# <branch> track <remote-ref> afterwards (NEW-19).
+_gitwt_new_match_remote() {
+  local branch="$1" rref="$2" rname="$3" set_upstream="$4"
+  local record ahead behind q
+  q="$(_gitwt_shq "$branch")"
+  record="$(_gitwt_record_of_branch "$branch")"
+  _gitwt_ahead_behind "refs/heads/$branch" "$rref"
+
+  if (( ahead > 0 && behind > 0 )); then
+    echo "Error: '$branch' and '$rname' have diverged ($ahead and $behind commits)." >&2
+    echo "For your local '$branch': gitwt new $q" >&2
+    echo "For '$rname' on a new branch: gitwt new <name> --from $(_gitwt_shq "$rname")" >&2
+    return 1
+  fi
+  if (( behind > 0 )) && [[ -n "$record" && -d "$record" ]]; then
+    echo "Error: '$branch' is checked out at $record, $behind commit(s) behind '$rname'." >&2
+    echo "To update it there: git -C $(_gitwt_shq "$record") merge --ff-only $(_gitwt_shq "$rname")" >&2
+    return 1
+  fi
+
+  local note=""
+  (( ahead > 0 )) && note="Note: '$branch' is $ahead commit(s) ahead of '$rname'; using your local '$branch'."
+  if [[ -n "$record" && -d "$record" ]]; then
+    [[ -n "$note" ]] && echo "$note"
+    if (( set_upstream )); then
+      _gitwt_set_upstream "$branch" "$rname" && echo "'$branch' now tracks '$rname'."
+    fi
+    _gitwt_new_switch "$branch" "$record"
+    return
+  fi
+  if [[ -n "$record" ]]; then
+    _gitwt_new_drop_stale "$branch" "$record" || return 1
+  fi
+
+  local target="" upstream=""
+  if (( behind > 0 )); then
+    target="$(git rev-parse "$rref")"
+    note="Fast-forwarded '$branch' by $behind commit(s) to '$rname'."
+  fi
+  (( set_upstream )) && upstream="$rname"
+  _gitwt_new_existing "$branch" "$target" "$note" "$upstream"
+}
+
+# Adds a worktree for existing local <branch>, first moving it to <target-commit> when given
+# (a fast-forward the caller has checked). If adding fails, the branch is put back. Once it's
+# added, prints <note> and sets <upstream> as the branch's upstream, when given.
+_gitwt_new_existing() {
+  local branch="$1" target="$2" note="${3:-}" upstream="${4:-}" wt_dir old
+  wt_dir="$(_gitwt_new_path "$branch")" || return 1
+  old="$(git rev-parse "refs/heads/$branch")"
+  if [[ -n "$target" ]]; then
+    git update-ref "refs/heads/$branch" "$target" "$old" || return 1
+  fi
+  echo "Creating a worktree for '$branch' at: $wt_dir"
+  if ! git worktree add "$wt_dir" "$branch"; then
+    [[ -n "$target" ]] && git update-ref "refs/heads/$branch" "$old" "$target"
+    return 1
+  fi
+  [[ -n "$note" ]] && echo "$note"
+  if [[ -n "$upstream" ]]; then
+    _gitwt_set_upstream "$branch" "$upstream" && echo "'$branch' now tracks '$upstream'."
+  fi
+  _gitwt_finish_new "$wt_dir" "$branch"
+}
+
+# Creates local <branch> tracking <remote-ref> (named <remote-name>) in a new worktree
+# (NEW-7, NEW-11). <stale> is 1 when that remote wasn't fetched in this run.
+_gitwt_new_track() {
+  local branch="$1" rname="$2" stale="$3" wt_dir when=""
+  (( stale )) && when=" (as of your last fetch)"
+  wt_dir="$(_gitwt_new_path "$branch")" || return 1
+  echo "Creating '$branch' tracking '$rname'$when at: $wt_dir"
+  git worktree add --no-track -b "$branch" "$wt_dir" "$rname" || return 1
+  _gitwt_set_upstream "$branch" "$rname"
+  _gitwt_finish_new "$wt_dir" "$branch"
+}
+
+# Creates new <branch> from <base-ref> (shown as <base-name>), with no upstream (NEW-25).
+_gitwt_new_branch() {
+  local branch="$1" base="$2" base_name="$3" wt_dir
+  wt_dir="$(_gitwt_new_path "$branch")" || return 1
+  echo "Creating new branch '$branch' from '$base_name' at: $wt_dir"
+  git worktree add --no-track -b "$branch" "$wt_dir" "$base" || return 1
+  _gitwt_finish_new "$wt_dir" "$branch"
+}
+
+# Prints where <branch>'s worktree goes, failing (with why) when that folder is taken.
+_gitwt_new_path() {
+  local wt_dir
+  wt_dir="$(_gitwt_generate_path "$1")" || return 1
+  if [[ -e "$wt_dir" || -L "$wt_dir" ]]; then
+    _gitwt_explain_existing_path "$1" "$wt_dir"
+    return 1
+  fi
+  printf '%s\n' "$wt_dir"
+}
+
+# Switches to the live worktree of local <branch> (NEW-1).
+_gitwt_new_switch() {
+  echo "'$1' already has a worktree — switching to it: $2"
+  cd "$2" || return 1
+}
+
+# Drops the record of local <branch>'s stale worktree at <path> (NEW-2), so a fresh one can
+# be added. Fails as RM-13 when it's locked.
+_gitwt_new_drop_stale() {
+  local branch="$1" wt_dir="$2"
+  if _gitwt_is_locked "$wt_dir"; then
+    _gitwt_explain_locked "'$branch' has a worktree record whose folder is gone, but it's locked" "$wt_dir"
+    return 1
+  fi
+  git worktree remove "$wt_dir" || return 1
+  echo "'$branch' had a worktree whose folder is gone; dropped that record: $wt_dir"
+}
+
+# -----------------------------------------------------------------------------
+# MARK: - setting up new worktrees
+# -----------------------------------------------------------------------------
+
+# Sets up a worktree that was just added, then cd's into it. Runs from the caller's directory.
+_gitwt_finish_new() {
+  local worktree="$1" branch="$2" main_root setup_status=0
+  main_root="$(_gitwt_main_repo_root)"
+
+  _gitwt_note_if_untracked_in_repo "$worktree"
+  _gitwt_copy_included "$main_root" "$worktree" || setup_status=1
+  _gitwt_run_post_create "$worktree" "$branch" "$main_root" || setup_status=1
+
+  echo "Done! Switching into it now..."
+  cd "$worktree" || return 1
+  return $setup_status
+}
+
+# Prints the files in <dir> that a .worktreeinclude lists and git ignores, NUL-separated.
+# The list is <dir>/.worktreeinclude, or <include-file> when given.
+_gitwt_included_files() {
+  local dir="$1" include="${2:-$1/.worktreeinclude}"
+  [[ -f "$include" ]] || return 0
+  git -C "$dir" ls-files -z --others --ignored --exclude-from="$include" 2>/dev/null \
+    | git -C "$dir" check-ignore -z --stdin 2>/dev/null
+  return 0
+}
+
+# Copies the included files from <source> to <dest>. Anything already at <dest> is left alone.
+# Returns non-zero if any file could not be copied.
+_gitwt_copy_included() {
+  local source_dir="$1" dest_dir="$2" file copied=0 skipped=0 failed=0
+
+  while IFS= read -r -d '' file; do
+    if [[ -e "$dest_dir/$file" || -L "$dest_dir/$file" ]]; then
+      skipped=$((skipped + 1))
+    elif mkdir -p "$(dirname "$dest_dir/$file")" && cp -Pp "$source_dir/$file" "$dest_dir/$file"; then
+      copied=$((copied + 1))
+    else
+      echo "Warning: could not copy '$file'." >&2
+      failed=$((failed + 1))
+    fi
+  done < <(_gitwt_included_files "$source_dir")
+
+  (( copied > 0 ))  && echo "Copied $copied file(s) listed in .worktreeinclude."
+  (( skipped > 0 )) && echo "Skipped $skipped listed file(s) already there."
+  if (( failed > 0 )); then
+    echo "Error: worktree added, but $failed file(s) listed in .worktreeinclude weren't copied." >&2
+    return 1
+  fi
+  return 0
+}
+
+# Runs the setup script inside <worktree>. The script is the file named by `gitwt.postCreate`
+# (a path relative to the worktree root) or, when that isn't set, .gitwt/post-create. Setting it
+# to an empty value turns setup off. The script comes from the repo, so it only runs once this
+# exact version is approved; the approval is stored as its hash in the repo's local git config.
+# Returns non-zero if the script failed, or if the configured script can't be used.
+_gitwt_run_post_create() {
+  local worktree="$1" branch="$2" main_root="$3"
+  local rel configured=0
+
+  if rel="$(git -C "$worktree" config --get gitwt.postCreate)"; then
+    configured=1
+    [[ -n "$rel" ]] || return 0
+  else
+    rel=".gitwt/post-create"
+  fi
+
+  local script="$worktree/$rel"
+
+  if (( configured )); then
+    case "/$rel/" in
+      //*|*/../*)
+        echo "Warning: gitwt.postCreate must be a path inside the repo, not '$rel'. No setup script was run." >&2
+        return 1 ;;
+    esac
+    if [[ ! -f "$script" ]]; then
+      echo "Warning: gitwt.postCreate is set to '$rel', but that file doesn't exist in the new worktree. No setup script was run." >&2
+      return 1
+    fi
+    if [[ ! -x "$script" ]]; then
+      echo "Warning: gitwt.postCreate is set to '$rel', but that file isn't executable. No setup script was run." >&2
+      return 1
+    fi
+  else
+    [[ -f "$script" ]] || return 0
+    if [[ ! -x "$script" ]]; then
+      echo "Note: $rel is not executable, skipping it." >&2
+      return 0
+    fi
+  fi
+
+  local script_hash answer
+  script_hash="$(git -C "$worktree" hash-object --no-filters "$script")"
+  if [[ "$(git -C "$worktree" config --get gitwt.postCreateApproved)" != "$script_hash" ]]; then
+    if [[ ! -t 0 ]]; then
+      echo "Note: $rel is not approved, so it was skipped." >&2
+      echo "To approve this version: git config gitwt.postCreateApproved $script_hash" >&2
+      echo "To run it by hand: (cd $(_gitwt_shq "$worktree") && $(_gitwt_shq "./$rel"))" >&2
+      return 0
+    fi
+    printf "This repo has a setup script that hasn't been approved: %s\n" "$script"
+    printf "Review it first if you're unsure. Run it now and whenever it's unchanged? [y/N] "
+    read -r answer
+    case "$answer" in
+      y|Y|yes) git -C "$worktree" config --local gitwt.postCreateApproved "$script_hash" ;;
+      *)       echo "Skipped $rel."; return 0 ;;
+    esac
+  fi
+
+  echo "Running $rel..."
+  if ! ( cd "$worktree" && GITWT_BRANCH="$branch" GITWT_WORKTREE="$worktree" GITWT_MAIN_ROOT="$main_root" "$script" ); then
+    echo "Warning: $rel failed. The worktree was still created." >&2
+    return 1
+  fi
+}
+
+# -----------------------------------------------------------------------------
+# MARK: - gitwt switch
+# -----------------------------------------------------------------------------
+
 _gitwt_switch() {
   local -a pos; local -A opts; pos=()
   _gitwt_parse_args switch 1 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
@@ -1251,131 +1225,9 @@ _gitwt_switch() {
   cd "$t_path" || return 1
 }
 
-# Quotes a string for pasting into a shell command.
-_gitwt_quote() {
-  local q="'"
-  printf "'%s'" "${1//$q/$q\\$q$q}"
-}
-
-# Whether two paths hold the same file: same contents, or symlinks with the same target.
-_gitwt_same_file() {
-  local a="$1" b="$2"
-  if [[ -L "$a" || -L "$b" ]]; then
-    [[ -L "$a" && -L "$b" && "$(readlink "$a")" == "$(readlink "$b")" ]]
-    return
-  fi
-  [[ -f "$a" && -f "$b" ]] && cmp -s "$a" "$b"
-}
-
-# Refuses (returns 1) when removing <worktree> would lose a file listed in the main repo's
-# .worktreeinclude: one changed in the worktree, or one that exists only there. An unchanged
-# copy is fine, because the main repo still has it. Never prompts and never writes anywhere.
-_gitwt_check_listed_files() {
-  local worktree="$1" main_root="$2" branch="$3"
-  local file
-  local -a changed only
-  changed=(); only=()
-
-  while IFS= read -r -d '' file; do
-    if [[ -e "$main_root/$file" || -L "$main_root/$file" ]]; then
-      _gitwt_same_file "$main_root/$file" "$worktree/$file" || changed+=("$file")
-    else
-      only+=("$file")
-    fi
-  done < <(_gitwt_included_files "$worktree" "$main_root/.worktreeinclude")
-
-  (( ${#changed[@]} + ${#only[@]} > 0 )) || return 0
-
-  echo "Error: removing this worktree would lose files listed in .worktreeinclude." >&2
-  if (( ${#changed[@]} > 0 )); then
-    echo "Changed here, so they differ from the main repo's copy. To compare:" >&2
-    for file in "${changed[@]}"; do
-      echo "  diff $(_gitwt_quote "$main_root/$file") $(_gitwt_quote "$worktree/$file")" >&2
-    done
-  fi
-  if (( ${#only[@]} > 0 )); then
-    echo "Only in this worktree. To keep a copy in the main repo:" >&2
-    local dest dest_dir
-    for file in "${only[@]}"; do
-      dest="$main_root/$file"
-      dest_dir="$(dirname "$dest")"
-      if [[ -d "$dest_dir" ]]; then
-        echo "  cp -p $(_gitwt_quote "$worktree/$file") $(_gitwt_quote "$dest")" >&2
-      else
-        echo "  mkdir -p $(_gitwt_quote "$dest_dir") && cp -p $(_gitwt_quote "$worktree/$file") $(_gitwt_quote "$dest")" >&2
-      fi
-      if ! git -C "$main_root" check-ignore -q -- "$file" 2>/dev/null; then
-        echo "    Careful: '$file' isn't ignored in the main repo, so a copy there could be committed." >&2
-      fi
-    done
-  fi
-  echo "To remove it anyway and lose them: gitwt remove $branch --force" >&2
-  return 1
-}
-
-# Mentions, in one line, the ignored files removal will delete that .worktreeinclude doesn't list,
-# such as node_modules/. They never block removal.
-_gitwt_note_unlisted_ignored() {
-  local worktree="$1" main_root="$2"
-  local entry listed=$'\n' count=0 shown=""
-
-  while IFS= read -r -d '' entry; do
-    listed+="$entry"$'\n'
-  done < <(_gitwt_included_files "$worktree" "$main_root/.worktreeinclude")
-
-  # --directory collapses an ignored folder such as node_modules/ into one entry
-  while IFS= read -r -d '' entry; do
-    [[ "$listed" == *$'\n'"$entry"$'\n'* ]] && continue
-    count=$((count + 1))
-    (( count <= 3 )) && shown="${shown:+$shown, }$entry"
-  done < <(git -C "$worktree" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
-
-  (( count > 0 )) || return 0
-  (( count > 3 )) && shown="$shown, and $((count - 3)) more"
-  echo "Note: also deleting ignored files: $shown" >&2
-  if [[ ! -f "$main_root/.worktreeinclude" ]]; then
-    echo "Tip: to have gitwt check files such as .env before removing, list them in .worktreeinclude." >&2
-  fi
-  return 0
-}
-
-# For `remove --branch`: sets the caller's `lost` to the number of <branch>'s commits that
-# aren't in its upstream, or, with no upstream or a gone one, in the main repo's current branch
-# (its HEAD commit when detached), and `lost_vs` to the name of what it was compared with.
-_gitwt_count_lost() {
-  local branch="$1" main_root="$2" up_ref up_remote compare
-  if _gitwt_remote_upstream "$branch" && git show-ref --verify --quiet "$up_ref"; then
-    compare="$up_ref" lost_vs="${up_ref#refs/remotes/}"
-  elif compare="$(git -C "$main_root" symbolic-ref -q HEAD 2>/dev/null)"; then
-    lost_vs="${compare#refs/heads/}"
-  else
-    compare="$(git -C "$main_root" rev-parse HEAD)"
-    lost_vs="the main repo's HEAD (${compare:0:7})"
-  fi
-  lost="$(git rev-list --count "$compare..refs/heads/$branch" 2>/dev/null)" || lost=0
-}
-
-# Deletes local <branch> after its worktree is gone (or when it had none). <lost> and <lost_vs>
-# come from _gitwt_count_lost; the caller has already refused if commits would be lost without
-# --force. Returns 1 if git couldn't delete it.
-_gitwt_delete_branch() {
-  local branch="$1" lost="$2" lost_vs="$3" had_worktree="$4" sha out
-  sha="$(git rev-parse --short "refs/heads/$branch")"
-  if ! out="$(git branch -D "$branch" 2>&1)"; then
-    if (( had_worktree )); then
-      echo "Error: worktree removed, but '$branch' was kept: ${out#error: }" >&2
-    else
-      echo "Error: couldn't delete '$branch': ${out#error: }" >&2
-    fi
-    return 1
-  fi
-  if (( lost > 0 )); then
-    echo "Branch '$branch' deleted, with $lost commit(s) not in '$lost_vs'."
-    echo "To get it back: git branch $(_gitwt_shq "$branch") $sha"
-  else
-    echo "Branch '$branch' deleted."
-  fi
-}
+# -----------------------------------------------------------------------------
+# MARK: - gitwt remove
+# -----------------------------------------------------------------------------
 
 _gitwt_remove() {
   local -a pos; local -A opts; pos=()
@@ -1482,10 +1334,42 @@ _gitwt_remove() {
   return 0
 }
 
-# Fails with <why>, naming the unlock command for the worktree at <path> (RM-6, RM-13).
-_gitwt_explain_locked() {
-  echo "Error: $1: $2" >&2
-  echo "If the lock is no longer needed: git worktree unlock $(_gitwt_shq "$2")" >&2
+# For `remove --branch`: sets the caller's `lost` to the number of <branch>'s commits that
+# aren't in its upstream, or, with no upstream or a gone one, in the main repo's current branch
+# (its HEAD commit when detached), and `lost_vs` to the name of what it was compared with.
+_gitwt_count_lost() {
+  local branch="$1" main_root="$2" up_ref up_remote compare
+  if _gitwt_remote_upstream "$branch" && git show-ref --verify --quiet "$up_ref"; then
+    compare="$up_ref" lost_vs="${up_ref#refs/remotes/}"
+  elif compare="$(git -C "$main_root" symbolic-ref -q HEAD 2>/dev/null)"; then
+    lost_vs="${compare#refs/heads/}"
+  else
+    compare="$(git -C "$main_root" rev-parse HEAD)"
+    lost_vs="the main repo's HEAD (${compare:0:7})"
+  fi
+  lost="$(git rev-list --count "$compare..refs/heads/$branch" 2>/dev/null)" || lost=0
+}
+
+# Deletes local <branch> after its worktree is gone (or when it had none). <lost> and <lost_vs>
+# come from _gitwt_count_lost; the caller has already refused if commits would be lost without
+# --force. Returns 1 if git couldn't delete it.
+_gitwt_delete_branch() {
+  local branch="$1" lost="$2" lost_vs="$3" had_worktree="$4" sha out
+  sha="$(git rev-parse --short "refs/heads/$branch")"
+  if ! out="$(git branch -D "$branch" 2>&1)"; then
+    if (( had_worktree )); then
+      echo "Error: worktree removed, but '$branch' was kept: ${out#error: }" >&2
+    else
+      echo "Error: couldn't delete '$branch': ${out#error: }" >&2
+    fi
+    return 1
+  fi
+  if (( lost > 0 )); then
+    echo "Branch '$branch' deleted, with $lost commit(s) not in '$lost_vs'."
+    echo "To get it back: git branch $(_gitwt_shq "$branch") $sha"
+  else
+    echo "Branch '$branch' deleted."
+  fi
 }
 
 # Explains RM-10: deleting <branch> would lose <lost> commits not in <lost_vs>.
@@ -1496,41 +1380,87 @@ _gitwt_explain_lost() {
   echo "To keep the branch: gitwt remove $q" >&2
 }
 
-# Prints the mount point a path is on (or would be on, for a path that doesn't exist yet).
-_gitwt_mount_of() {
-  local p="$1"
-  while [[ ! -e "$p" ]]; do p="$(dirname "$p")"; done
-  df -P "$p" 2>/dev/null | awk 'NR == 2 { for (i = 6; i <= NF; i++) printf "%s%s", $i, (i < NF ? " " : "\n") }'
+# Fails with <why>, naming the unlock command for the worktree at <path> (RM-6, RM-13).
+_gitwt_explain_locked() {
+  echo "Error: $1: $2" >&2
+  echo "If the lock is no longer needed: git worktree unlock $(_gitwt_shq "$2")" >&2
 }
 
-# Prints <path>, or its nearest ancestor that exists.
-_gitwt_existing_ancestor() {
-  local p="$1"
-  while [[ ! -e "$p" && "$p" != "/" ]]; do p="$(dirname "$p")"; done
-  printf '%s\n' "$p"
+# Refuses (returns 1) when removing <worktree> would lose a file listed in the main repo's
+# .worktreeinclude: one changed in the worktree, or one that exists only there. An unchanged
+# copy is fine, because the main repo still has it. Never prompts and never writes anywhere.
+_gitwt_check_listed_files() {
+  local worktree="$1" main_root="$2" branch="$3"
+  local file
+  local -a changed only
+  changed=(); only=()
+
+  while IFS= read -r -d '' file; do
+    if [[ -e "$main_root/$file" || -L "$main_root/$file" ]]; then
+      _gitwt_same_file "$main_root/$file" "$worktree/$file" || changed+=("$file")
+    else
+      only+=("$file")
+    fi
+  done < <(_gitwt_included_files "$worktree" "$main_root/.worktreeinclude")
+
+  (( ${#changed[@]} + ${#only[@]} > 0 )) || return 0
+
+  echo "Error: removing this worktree would lose files listed in .worktreeinclude." >&2
+  if (( ${#changed[@]} > 0 )); then
+    echo "Changed here, so they differ from the main repo's copy. To compare:" >&2
+    for file in "${changed[@]}"; do
+      echo "  diff $(_gitwt_quote "$main_root/$file") $(_gitwt_quote "$worktree/$file")" >&2
+    done
+  fi
+  if (( ${#only[@]} > 0 )); then
+    echo "Only in this worktree. To keep a copy in the main repo:" >&2
+    local dest dest_dir
+    for file in "${only[@]}"; do
+      dest="$main_root/$file"
+      dest_dir="$(dirname "$dest")"
+      if [[ -d "$dest_dir" ]]; then
+        echo "  cp -p $(_gitwt_quote "$worktree/$file") $(_gitwt_quote "$dest")" >&2
+      else
+        echo "  mkdir -p $(_gitwt_quote "$dest_dir") && cp -p $(_gitwt_quote "$worktree/$file") $(_gitwt_quote "$dest")" >&2
+      fi
+      if ! git -C "$main_root" check-ignore -q -- "$file" 2>/dev/null; then
+        echo "    Careful: '$file' isn't ignored in the main repo, so a copy there could be committed." >&2
+      fi
+    done
+  fi
+  echo "To remove it anyway and lose them: gitwt remove $branch --force" >&2
+  return 1
 }
 
-# Removes the folders between <deepest> and <topmost> that gitwt created for a move that then
-# failed, deepest first. Skips ones that were never made, and stops at any that isn't empty.
-_gitwt_remove_created_dirs() {
-  local d="$1" top="$2"
-  while :; do
-    if [[ -d "$d" ]]; then rmdir "$d" 2>/dev/null || return 0; fi
-    [[ "$d" == "$top" || "$d" == "/" ]] && return 0
-    d="$(dirname "$d")"
-  done
+# Mentions, in one line, the ignored files removal will delete that .worktreeinclude doesn't list,
+# such as node_modules/. They never block removal.
+_gitwt_note_unlisted_ignored() {
+  local worktree="$1" main_root="$2"
+  local entry listed=$'\n' count=0 shown=""
+
+  while IFS= read -r -d '' entry; do
+    listed+="$entry"$'\n'
+  done < <(_gitwt_included_files "$worktree" "$main_root/.worktreeinclude")
+
+  # --directory collapses an ignored folder such as node_modules/ into one entry
+  while IFS= read -r -d '' entry; do
+    [[ "$listed" == *$'\n'"$entry"$'\n'* ]] && continue
+    count=$((count + 1))
+    (( count <= 3 )) && shown="${shown:+$shown, }$entry"
+  done < <(git -C "$worktree" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
+
+  (( count > 0 )) || return 0
+  (( count > 3 )) && shown="$shown, and $((count - 3)) more"
+  echo "Note: also deleting ignored files: $shown" >&2
+  if [[ ! -f "$main_root/.worktreeinclude" ]]; then
+    echo "Tip: to have gitwt check files such as .env before removing, list them in .worktreeinclude." >&2
+  fi
+  return 0
 }
 
-# Whether the worktree registered at <path> is locked.
-_gitwt_is_locked() {
-  # ENVIRON, not -v: awk -v would expand backslashes in the path
-  git worktree list --porcelain | GITWT_TARGET="$1" awk '
-    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
-    /^worktree / { path = substr($0, 10) }
-    /^locked/    { if (path == target) found = 1 }
-    END          { exit !found }
-  '
-}
+# -----------------------------------------------------------------------------
+# MARK: - gitwt move
+# -----------------------------------------------------------------------------
 
 _gitwt_move() {
   local -a pos; local -A opts; pos=()
@@ -1664,96 +1594,26 @@ _gitwt_move() {
   echo "restarting: virtualenvs, build caches, absolute symlinks, or programs still running there."
 }
 
-# Rows are fields joined by the unit separator, a control character no real path contains,
-# so paths with tabs or spaces survive.
-_GITWT_US=$'\037'
+# -----------------------------------------------------------------------------
+# MARK: - gitwt list
+# -----------------------------------------------------------------------------
 
-# Reads `git worktree list --porcelain` once into the caller's `rows` array and `main_root`.
-# Each row is label (what `list` shows), path, kind (branch, detached, stale or bare), HEAD
-# commit, lock state (`locked` or empty) and branch (also kept for a stale worktree; empty
-# when detached or bare), joined by $_GITWT_US.
-_gitwt_read_worktrees() {
-  local line wt="" head="" branch="" kind="" locked="" us="$_GITWT_US"
-  while IFS= read -r line; do
-    case "$line" in
-      "worktree "*) wt="${line#worktree }"; [[ -z "$main_root" ]] && main_root="$wt" ;;
-      "HEAD "*)     head="${line#HEAD }" ;;
-      "branch "*)   branch="${line#branch refs/heads/}" ;;
-      "bare")       kind="bare" ;;
-      "locked"*)    locked="locked" ;;
-      "")
-        if [[ -n "$wt" ]]; then
-          if [[ ! -d "$wt" ]]; then rows+=("(stale)$us$wt${us}stale$us$head$us$locked$us$branch")
-          elif [[ "$kind" == bare ]]; then rows+=("(bare)$us$wt${us}bare$us$us$locked$us")
-          elif [[ -n "$branch" ]]; then rows+=("$branch$us$wt${us}branch$us$head$us$locked$us$branch")
-          else rows+=("(detached:${head:0:7})$us$wt${us}detached$us$head$us$locked$us")
-          fi
-        fi
-        wt=""; head=""; branch=""; kind=""; locked="" ;;
-    esac
-  done < <(git worktree list --porcelain 2>/dev/null)
-}
-
-# Sets the caller's `f_label`, `f_path`, `f_kind`, `f_head`, `f_locked` and `f_branch` from
-# a row.
-_gitwt_row_fields() {
-  local rest="$1" us="$_GITWT_US"
-  f_label="${rest%%"$us"*}";  rest="${rest#*"$us"}"
-  f_path="${rest%%"$us"*}";   rest="${rest#*"$us"}"
-  f_kind="${rest%%"$us"*}";   rest="${rest#*"$us"}"
-  f_head="${rest%%"$us"*}";   rest="${rest#*"$us"}"
-  f_locked="${rest%%"$us"*}"; f_branch="${rest#*"$us"}"
-}
-
-# Sets the caller's `current` to the worktree you're in: the deepest one containing the
-# current folder. Sets a variable rather than printing, to avoid a subshell.
-_gitwt_current_worktree() {
-  local here="$PWD" here_physical entry f_label f_path f_kind f_head f_locked f_branch
-  current=""
-  here_physical="$(pwd -P)"
-  for entry in "$@"; do
-    _gitwt_row_fields "$entry"
-    if [[ "$here" == "$f_path" || "$here" == "$f_path/"* || "$here_physical" == "$f_path" || "$here_physical" == "$f_path/"* ]]; then
-      (( ${#f_path} > ${#current} )) && current="$f_path"
-    fi
-  done
-  return 0
-}
-
-# Sets the caller's `padded` to <text> followed by spaces up to <width> characters. printf pads
-# by bytes in bash, which misaligns multi-byte characters such as ✓; this counts characters,
-# which shells can only do in a UTF-8 locale. Under LC_ALL=C, rows with ✓ can be 2 short.
-# Sets a variable rather than printing, to avoid a subshell for every cell.
-_gitwt_pad() {
-  local spaces="                                                                                "
-  local pad=$(( $2 - ${#1} ))
-  while (( pad > ${#spaces} )); do spaces="$spaces$spaces"; done
-  (( pad < 0 )) && pad=0
-  padded="$1${spaces:0:$pad}"
-}
-
-# Sets the caller's `rule` to a ─ line <width> characters long.
-_gitwt_rule() {
-  local k=0
-  rule=""
-  while (( k < $1 )); do rule="$rule─"; k=$((k + 1)); done
-  return 0
-}
-
-# Sets the caller's `rel` to <path> relative to <parent>, when it's inside it.
-_gitwt_rel_path() {
-  rel="$1"
-  [[ "$1" == "$2/"* ]] && rel="${1#"$2/"}"
-  return 0
-}
-
-# Ends `gitwt list` with how to drop the records of worktrees whose folders are gone: one
-# `gitwt remove <name>` per stale worktree, each named by its branch, or its old path.
-_gitwt_stale_tip() {
-  local name
-  echo ""
-  echo "Tip: some worktrees' folders are gone. To drop their records:"
-  for name in "$@"; do echo "  gitwt remove $(_gitwt_shq "$name")"; done
+_gitwt_list() {
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args list 0 '-l|--long' '-s|--short' -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  if [[ -n "${opts[long]:-}" && -n "${opts[short]:-}" ]]; then
+    _gitwt_usage_error list "-l and -s can't be used together; pick one."
+    return 1
+  fi
+  # No _gitwt_require_repo: reading the worktrees says so itself, without another git command
+  local mode=default
+  [[ -n "${opts[short]:-}" ]] && mode=short
+  [[ -n "${opts[long]:-}" ]] && mode=long
+  case "$mode" in
+    short) _gitwt_list_short ;;
+    long)  _gitwt_list_table 1 ;;
+    *)     _gitwt_list_table 0 ;;
+  esac
 }
 
 # `gitwt ls -s`: branch and path only, from a single `git worktree list` and no other git
@@ -1786,43 +1646,6 @@ _gitwt_list_short() {
   done
 
   if (( ${#stale_paths[@]} > 0 )); then _gitwt_stale_tip "${stale_paths[@]}"; fi
-}
-
-# Runs `git status` in each worktree given as NUL-separated "path, row number" pairs on stdin,
-# up to 8 at a time, and prints one line per worktree: "<row> <staged> <modified> <untracked>
-# <conflicted>", or "<row> ?" if git status failed (a successful one always starts with a
-# "# branch.oid" line). Each line is written in one go, so lines from parallel runs don't mix,
-# and no temp files are needed. Counting is done by sh itself, to start fewer programs.
-_gitwt_status_counts() {
-  xargs -0 -n 2 -P 8 sh -c '
-    git -C "$1" status --porcelain=v2 --branch 2>/dev/null | {
-      ok=0 s=0 m=0 u=0 c=0
-      while IFS= read -r l; do
-        case "$l" in
-          "# branch.oid "*) ok=1 ;;
-          [12]" "*)
-            xy=${l#? }; x=${xy%"${xy#?}"}; y=${xy#?}; y=${y%"${y#?}"}
-            [ "$x" != . ] && s=$((s + 1))
-            case "$y" in M|D) m=$((m + 1)) ;; esac ;;
-          "u "*) c=$((c + 1)) ;;
-          "? "*) u=$((u + 1)) ;;
-        esac
-      done
-      if [ "$ok" = 1 ]; then echo "$2 $s $m $u $c"; else echo "$2 ?"; fi
-    }
-  ' sh
-}
-
-# Sets the caller's `changes` from "<staged> <modified> <untracked> <conflicted>".
-_gitwt_changes_text() {
-  local staged="$1" modified="$2" untracked="$3" conflicted="$4"
-  changes=""
-  (( conflicted > 0 )) && changes="${conflicted} conflicted"
-  (( staged     > 0 )) && changes="${changes:+$changes · }${staged} staged"
-  (( modified   > 0 )) && changes="${changes:+$changes · }${modified} modified"
-  (( untracked  > 0 )) && changes="${changes:+$changes · }${untracked} untracked"
-  [[ -z "$changes" ]] && changes="✓ clean"
-  return 0
 }
 
 # `gitwt ls` and `gitwt ls -l`. The default reads git's records only: one `git worktree list`,
@@ -1901,10 +1724,13 @@ _gitwt_list_table() {
     done <<< "$raw"
   fi
 
-  # Each row's cells: label, sync, changes, age, path, suffix
+  # Rows for _gitwt_table: the * mark, then BRANCH, SYNC, [CHANGES,] LAST COMMIT, PATH,
+  # then (locked) after the path
   local -a table
-  table=()
-  local w_branch=6 w_sync=4 w_changes=7 w_age=11 w_path=4 sync changes age suffix found ahead behind
+  local sync changes age suffix found ahead behind
+  if (( long )); then table=("  ${us}BRANCH${us}SYNC${us}CHANGES${us}LAST COMMIT${us}PATH")
+  else table=("  ${us}BRANCH${us}SYNC${us}LAST COMMIT${us}PATH")
+  fi
   _gitwt_current_worktree "${rows[@]}"
   n=0
   for entry in "${rows[@]}"; do
@@ -1950,178 +1776,57 @@ _gitwt_list_table() {
     mark=" "
     [[ "$f_path" == "$current" ]] && mark="*"
 
-    table+=("$mark$us$f_label$us$sync$us$changes$us$age$us$rel$us$suffix")
-    (( ${#f_label} > w_branch  )) && w_branch=${#f_label}
-    (( ${#sync}    > w_sync    )) && w_sync=${#sync}
-    (( ${#changes} > w_changes )) && w_changes=${#changes}
-    (( ${#age}     > w_age     )) && w_age=${#age}
-    (( ${#rel}     > w_path    )) && w_path=${#rel}
-  done
-
-  local c_branch c_sync c_changes c_age r_branch r_sync r_changes r_age
-  _gitwt_pad BRANCH "$w_branch";       c_branch="$padded"
-  _gitwt_pad SYNC "$w_sync";           c_sync="$padded"
-  _gitwt_pad CHANGES "$w_changes";     c_changes="$padded"
-  _gitwt_pad "LAST COMMIT" "$w_age";   c_age="$padded"
-  _gitwt_rule "$w_branch";  r_branch="$rule"
-  _gitwt_rule "$w_sync";    r_sync="$rule"
-  _gitwt_rule "$w_changes"; r_changes="$rule"
-  _gitwt_rule "$w_age";     r_age="$rule"
-  _gitwt_rule "$w_path"
-  if (( long )); then
-    printf '  %s   %s   %s   %s   %s\n' "$c_branch" "$c_sync" "$c_changes" "$c_age" "PATH"
-    printf '  %s   %s   %s   %s   %s\n' "$r_branch" "$r_sync" "$r_changes" "$r_age" "$rule"
-  else
-    printf '  %s   %s   %s   %s\n' "$c_branch" "$c_sync" "$c_age" "PATH"
-    printf '  %s   %s   %s   %s\n' "$r_branch" "$r_sync" "$r_age" "$rule"
-  fi
-
-  local rest
-  for entry in "${table[@]}"; do
-    rest="$entry"
-    mark="${rest%%"$us"*}";    rest="${rest#*"$us"}"
-    f_label="${rest%%"$us"*}"; rest="${rest#*"$us"}"
-    sync="${rest%%"$us"*}";    rest="${rest#*"$us"}"
-    changes="${rest%%"$us"*}"; rest="${rest#*"$us"}"
-    age="${rest%%"$us"*}";     rest="${rest#*"$us"}"
-    rel="${rest%%"$us"*}";     suffix="${rest#*"$us"}"
-    _gitwt_pad "$f_label" "$w_branch"; c_branch="$padded"
-    _gitwt_pad "$sync" "$w_sync";      c_sync="$padded"
-    _gitwt_pad "$age" "$w_age";        c_age="$padded"
-    if (( long )); then
-      _gitwt_pad "$changes" "$w_changes"; c_changes="$padded"
-      printf '%s %s   %s   %s   %s   %s%s\n' "$mark" "$c_branch" "$c_sync" "$c_changes" "$c_age" "$rel" "$suffix"
-    else
-      printf '%s %s   %s   %s   %s%s\n' "$mark" "$c_branch" "$c_sync" "$c_age" "$rel" "$suffix"
+    if (( long )); then table+=("$mark $us$f_label$us$sync$us$changes$us$age$us$rel$us$suffix")
+    else table+=("$mark $us$f_label$us$sync$us$age$us$rel$us$suffix")
     fi
   done
 
+  if (( long )); then _gitwt_table 5 "${table[@]}"; else _gitwt_table 4 "${table[@]}"; fi
   if (( ${#stale_paths[@]} > 0 )); then _gitwt_stale_tip "${stale_paths[@]}"; fi
 }
 
-_gitwt_list() {
-  local -a pos; local -A opts; pos=()
-  _gitwt_parse_args list 0 '-l|--long' '-s|--short' -- "$@" || return $(( $? == 2 ? 0 : 1 ))
-  if [[ -n "${opts[long]:-}" && -n "${opts[short]:-}" ]]; then
-    _gitwt_usage_error list "-l and -s can't be used together; pick one."
-    return 1
-  fi
-  # No _gitwt_require_repo: reading the worktrees says so itself, without another git command
-  local mode=default
-  [[ -n "${opts[short]:-}" ]] && mode=short
-  [[ -n "${opts[long]:-}" ]] && mode=long
-  case "$mode" in
-    short) _gitwt_list_short ;;
-    long)  _gitwt_list_table 1 ;;
-    *)     _gitwt_list_table 0 ;;
-  esac
+# Runs `git status` in each worktree given as NUL-separated "path, row number" pairs on stdin,
+# up to 8 at a time, and prints one line per worktree: "<row> <staged> <modified> <untracked>
+# <conflicted>", or "<row> ?" if git status failed (a successful one always starts with a
+# "# branch.oid" line). Each line is written in one go, so lines from parallel runs don't mix,
+# and no temp files are needed. Counting is done by sh itself, to start fewer programs.
+_gitwt_status_counts() {
+  xargs -0 -n 2 -P 8 sh -c '
+    git -C "$1" status --porcelain=v2 --branch 2>/dev/null | {
+      ok=0 s=0 m=0 u=0 c=0
+      while IFS= read -r l; do
+        case "$l" in
+          "# branch.oid "*) ok=1 ;;
+          [12]" "*)
+            xy=${l#? }; x=${xy%"${xy#?}"}; y=${xy#?}; y=${y%"${y#?}"}
+            [ "$x" != . ] && s=$((s + 1))
+            case "$y" in M|D) m=$((m + 1)) ;; esac ;;
+          "u "*) c=$((c + 1)) ;;
+          "? "*) u=$((u + 1)) ;;
+        esac
+      done
+      if [ "$ok" = 1 ]; then echo "$2 $s $m $u $c"; else echo "$2 ?"; fi
+    }
+  ' sh
 }
 
-_gitwt_help() {
-  local -a pos; local -A opts; pos=()
-  _gitwt_parse_args help 1 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
-  if (( ${#pos[@]} > 0 )); then
-    set -- "${pos[@]}"
-    _gitwt_usage "$1" || _gitwt_unknown_command "$1"
-    return
-  fi
-  cat <<'EOF'
-gitwt — a friendly wrapper around git worktree
-Full guide: https://ashikahmad.github.io/gitwt/docs/
+# Sets the caller's `changes` from "<staged> <modified> <untracked> <conflicted>".
+_gitwt_changes_text() {
+  local staged="$1" modified="$2" untracked="$3" conflicted="$4"
+  changes=""
+  (( conflicted > 0 )) && changes="${conflicted} conflicted"
+  (( staged     > 0 )) && changes="${changes:+$changes · }${staged} staged"
+  (( modified   > 0 )) && changes="${changes:+$changes · }${modified} modified"
+  (( untracked  > 0 )) && changes="${changes:+$changes · }${untracked} untracked"
+  [[ -z "$changes" ]] && changes="✓ clean"
+  return 0
+}
 
-USAGE
-  gitwt <command> [args]
-
-COMMANDS
-  new <branch>                Make sure <branch> has a worktree, then cd into it:
-                              your local branch; else the one remote branch of that
-                              name, tracked; else a new branch from the current one.
-                              <remote>/<branch> means that remote's branch, as your
-                              local <branch>, fast-forwarded when that's safe.
-                              Flags:
-                                --from <base>   where a NEW branch starts: a branch,
-                                                <remote>/<branch>, tag or commit
-                                --fetch         fetch first and use the latest; it
-                                                fails rather than move a checked-out
-                                                branch or pick between diverged ones
-
-  switch <branch>             cd into that branch's worktree (looked up from git, so it
-                              works for any worktree, not just ones gitwt created).
-                              To go to a folder, use cd. Alias: sw
-
-  remove <branch or path>     Remove that worktree. A path names a worktree's top folder,
-                              which is how to name a detached one. If you're inside it,
-                              you end up in the main repo. Refuses if anything would be
-                              lost: uncommitted work, submodules, or a file listed in
-                              .worktreeinclude that was changed there or exists only
-                              there; it says what to do. Alias: rm
-                              Flags:
-                                --branch        also delete the branch, only if none
-                                                of its commits would be lost
-                                --force         go ahead even if files, or (with
-                                                --branch) commits, are lost
-
-  move <branch or path> [<path>]
-                              Move a worktree to another folder; everything in it moves
-                              as is. Without <path>, moves it to where gitwt.path puts
-                              the branch (e.g. after 'git branch -m'). If you're inside,
-                              you move with it. Alias: mv
-
-  list [-l | -s]              Show all worktrees with branch, ahead/behind upstream,
-                              last commit and path, instantly, with * on the one
-                              you're in. Alias: ls
-                              Flags:
-                                -l, --long      also count each worktree's changes
-                                                (reads every file, so slower)
-                                -s, --short     branch and path only, no header
-
-  version                     Show the gitwt version. Also: gitwt --version, gitwt -v
-
-  help [<command>]            Show this message, or one command's usage.
-                              Also: gitwt <command> --help
-
-NEW WORKTREE SETUP
-  .worktreeinclude            Ignored files in the main repo that match this file
-                              (gitignore syntax) are copied into each new worktree.
-  .gitwt/post-create          Executable script run inside each new worktree, once
-                              you've approved that version of it. Gets GITWT_BRANCH,
-                              GITWT_WORKTREE and GITWT_MAIN_ROOT.
-  git config gitwt.postCreate <path>
-                              Run <path> (relative to the repo root) instead of
-                              .gitwt/post-create. Set it to "" to turn setup off.
-
-WORKTREE PATH LAYOUT
-  By default, new worktrees are placed at:
-    ../worktrees/<repoName>/<type>-<branch-name>
-
-  Examples:
-    gitwt new fix/checkin-timeout-issue-103
-    → ../worktrees/awesomeRepo/fix-checkin-timeout-issue-103
-
-    gitwt new feature/dark-mode
-    → ../worktrees/awesomeRepo/feature-dark-mode
-
-  To change this, set the gitwt.path git config to a template:
-    git config --global gitwt.path '~/worktrees/{repo}/{slug}'   # all repos
-    git config gitwt.path '.worktrees/{slug}'                    # this repo only
-
-  Placeholders: {repo}, {slug} (feature-dark-mode), {branch} (feature/dark-mode).
-  Must include {slug} or {branch}. Relative paths start from the main repo root.
-  Use ~ for your home folder; shell variables such as $HOME aren't expanded.
-  Existing worktrees stay where they are.
-
-TYPICAL WORKFLOW
-    gitwt ls                                        # see all worktrees
-    gitwt new feature/dark-mode                     # new branch off current + worktree + cd in
-    gitwt new feature/dark-mode --from develop      # branch off develop instead
-    gitwt new feature/dark-mode --from main --fetch # fetch first, branch off the latest main
-    gitwt new fix/existing-branch                   # existing branch — just attach worktree
-    gitwt new origin/feature/review-me --fetch      # a remote's branch, as your local branch
-    gitwt sw feature/dark-mode                      # jump into an existing worktree
-    gitwt sw main                                   # jump to any branch
-    gitwt remove feature/dark-mode                  # done — jumps back to main repo if needed
-
-INSTALL AND UPDATE
-  curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash
-EOF
+# Ends `gitwt list` with how to drop the records of worktrees whose folders are gone: one
+# `gitwt remove <name>` per stale worktree, each named by its branch, or its old path.
+_gitwt_stale_tip() {
+  local name
+  echo ""
+  echo "Tip: some worktrees' folders are gone. To drop their records:"
+  for name in "$@"; do echo "  gitwt remove $(_gitwt_shq "$name")"; done
 }

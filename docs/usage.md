@@ -49,7 +49,7 @@ Then open a new terminal, or run `source ~/.zshrc` (or `~/.bashrc`).
 
 The installer:
 
-- puts `gitwt.sh` and `_gitwt` in `~/.config/gitwt/`, downloaded from this version's release tag, so a version always installs the same files,
+- puts `gitwt.sh`, `_gitwt` and the `lib/` folder in `~/.config/gitwt/`, downloaded from this version's release tag, so a version always installs the same files,
 - adds the lines that load them to the config of your login shell (`~/.zshrc` or `~/.bashrc`, created if missing), and of the other shell if its config exists. zsh also gets tab-completion; a `.zshrc` it creates turns on `compinit` for that. It respects `ZDOTDIR`, even when set in `~/.zshenv`,
 - for bash on macOS, whose terminals start login shells, also adds the line to `~/.bash_profile` (or `.bash_login` or `.profile`, whichever bash reads), unless that file already reads `~/.bashrc`. If your shell is a bash older than 4, it says gitwt doesn't support it and asks before changing anything (in a script, with no terminal to ask, it installs nothing unless `GITWT_INSTALL_ANYWAY=1` is set),
 - skips a line that's already there, written any common way (`~/`, `$HOME/`, the full path or `$XDG_CONFIG_HOME/`; `source` or `.`), but not one that's commented out or inside quotes. If an older install put the lines in `.zprofile`, it adds them to `.zshrc` too and says you can delete the old ones,
@@ -65,7 +65,7 @@ less install.sh
 bash install.sh
 ```
 
-It's run from an empty temporary folder because, next to a `gitwt.sh` and `_gitwt`, the installer installs those instead of downloading.
+It's run from an empty temporary folder because, next to gitwt's own files, the installer installs those instead of downloading.
 
 **From a clone:** `git clone https://github.com/ashikahmad/gitwt.git && bash gitwt/install.sh`. This copies the clone's files instead of downloading, so it installs whatever the clone has checked out.
 
@@ -74,19 +74,20 @@ It's run from an empty temporary folder because, next to a `gitwt.sh` and `_gitw
 **By hand:**
 
 ```bash
-mkdir -p ~/.config/gitwt
-curl -fsSL -o ~/.config/gitwt/gitwt.sh https://raw.githubusercontent.com/ashikahmad/gitwt/v0.2.0/gitwt.sh
-curl -fsSL -o ~/.config/gitwt/_gitwt   https://raw.githubusercontent.com/ashikahmad/gitwt/v0.2.0/_gitwt
+mkdir -p ~/.config/gitwt/lib
+for f in gitwt.sh _gitwt lib/args.sh lib/text.sh lib/paths.sh lib/help.txt; do
+  curl -fsSL -o ~/.config/gitwt/$f https://raw.githubusercontent.com/ashikahmad/gitwt/v0.2.0/$f
+done
 ```
 
-(`v0.2.0` is this version's tag; the one-line install uses the same files.) Then add to `~/.zshrc` or `~/.bashrc`:
+(`v0.2.0` is this version's tag; the one-line install uses the same files. `gitwt.sh` loads the files in `lib/` from next to itself, following a symlink to it.) Then add to `~/.zshrc` or `~/.bashrc`:
 
 ```bash
 source "$HOME/.config/gitwt/gitwt.sh"
 source "$HOME/.config/gitwt/_gitwt"   # zsh only, after compinit
 ```
 
-**To update**, run the install command again. It replaces the two files and adds nothing twice. Files it left alone (links to another copy, or a git clone at `~/.config/gitwt`) are updated where they live, for example with `git -C ~/.config/gitwt pull`.
+**To update**, run the install command again. It replaces the files and adds nothing twice. Files it left alone (links to another copy, or a git clone at `~/.config/gitwt`) are updated where they live, for example with `git -C ~/.config/gitwt pull`.
 
 **A shorter name:** `alias gwt=gitwt` in your shell config.
 

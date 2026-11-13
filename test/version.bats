@@ -25,6 +25,7 @@ load 'test_helper'
 # its bash major version as 3.
 _as_bash3() {
   sed 's/BASH_VERSINFO\[0\]/3/' "$BATS_TEST_DIRNAME/../gitwt.sh" > "$BATS_TEST_TMPDIR/gitwt3.sh"
+  ln -sfn "$BATS_TEST_DIRNAME/../lib" "$BATS_TEST_TMPDIR/lib"
   run bash -c "source '$BATS_TEST_TMPDIR/gitwt3.sh'; gitwt $1"
 }
 
