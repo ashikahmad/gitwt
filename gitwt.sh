@@ -1687,131 +1687,48 @@ _gitwt_list_short() {
 # worktree's last commit, so it stays instant however many worktrees there are. `-l` adds
 # CHANGES, which needs a `git status` in each worktree and reads every file.
 _gitwt_list_table() {
-  local long="$1" us="$_GITWT_US"
-  local main_root="" entry current rel mark padded rule n
-  local f_label f_path f_kind f_head f_locked f_branch c_s c_m c_u c_c
-  local -a rows heads stale_paths
-  rows=(); heads=(); stale_paths=()
+  local long="$1" main_root="" entry current rel mark locked sync age changes n=0
+  local f_label f_path f_kind f_head f_locked f_branch
+  local -a rows stale_paths table
+  local -A upstreams ages counts
+  rows=(); stale_paths=()
   _gitwt_read_worktrees
   if [[ -z "$main_root" ]]; then
     echo "Error: not inside a git repo." >&2
     return 1
   fi
 
-  # Ahead/behind for the worktrees' branches, all in one command, against the last fetch.
-  # Only those branches are asked for, so a repo with many other branches stays fast.
-  # lstrip=2 gives the plain name even when a tag or remote ref has the same name, where
-  # refname:short would say heads/<name>. Lookups use associative arrays: matching patterns
-  # against one long string is slow in zsh.
-  local line name upstream track
-  local -A tracks ages counts
-  local -a branch_refs
-  branch_refs=()
-  for entry in "${rows[@]}"; do
-    _gitwt_row_fields "$entry"
-    [[ "$f_kind" == branch ]] && branch_refs+=("refs/heads/$f_label")
-  done
-  if (( ${#branch_refs[@]} > 0 )); then
-    while IFS= read -r line; do
-      tracks[${line%%"$us"*}]="${line#*"$us"}"
-    done < <(git for-each-ref --format="%(refname:lstrip=2)$us%(upstream)$us%(upstream:track)" "${branch_refs[@]}" 2>/dev/null)
-  fi
+  _gitwt_list_read_upstreams
+  _gitwt_list_read_ages
+  (( long )) && _gitwt_list_read_changes
 
-  # The last commit of every worktree at once
-  for entry in "${rows[@]}"; do
-    _gitwt_row_fields "$entry"
-    # An all-zero ID (40 or 64 digits) means a branch with no commits yet
-    [[ "$f_head" == *[!0]* ]] && heads+=("$f_head")
-  done
-  if (( ${#heads[@]} > 0 )); then
-    while IFS= read -r line; do
-      ages[${line%%"$us"*}]="${line#*"$us"}"
-    done < <(git log --no-walk --ignore-missing --format="%H$us%cr" "${heads[@]}" 2>/dev/null)
-  fi
-
-  # CHANGES, for -l only
-  local scan=0
-  if (( long )); then
-    for entry in "${rows[@]}"; do
-      _gitwt_row_fields "$entry"
-      [[ "$f_kind" == branch || "$f_kind" == detached ]] && scan=1
-    done
-  fi
-  if (( scan )); then
-    # $(...), not < <(...): in interactive zsh a process substitution doesn't get Ctrl-C,
-    # so the git status runs would carry on in the background after you interrupt.
-    local raw
-    n=0
-    # The loop uses `if`, not `&&`, so its last command never fails: with pipefail on, a
-    # failing loop would fail the whole pipeline.
-    raw="$(
-      for entry in "${rows[@]}"; do
-        n=$((n + 1))
-        _gitwt_row_fields "$entry"
-        if [[ "$f_kind" == branch || "$f_kind" == detached ]]; then
-          printf '%s\0%s\0' "$f_path" "$n"
-        fi
-      done | _gitwt_status_counts
-    )"
-    while IFS= read -r line; do
-      [[ -n "$line" ]] && counts[${line%% *}]="${line#* }"
-    done <<< "$raw"
-  fi
-
-  # The table's cells, row by row: the * marker, BRANCH, SYNC, [CHANGES,] LAST COMMIT, PATH,
-  # and an unheaded column for (locked)
-  local -a table
-  local sync changes age locked found ahead behind
+  # The cells, row by row: the * marker, BRANCH, SYNC, [CHANGES,] LAST COMMIT, PATH, and an
+  # unheaded column for (locked)
   if (( long )); then table=("" BRANCH SYNC CHANGES "LAST COMMIT" PATH "")
   else table=("" BRANCH SYNC "LAST COMMIT" PATH "")
   fi
   _gitwt_current_worktree "${rows[@]}"
-  n=0
   for entry in "${rows[@]}"; do
     n=$((n + 1))
     _gitwt_row_fields "$entry"
     [[ "$f_kind" == stale ]] && stale_paths+=("${f_branch:-$f_path}")
 
     sync="-"
-    if [[ "$f_kind" == branch && -n "${tracks[$f_label]+x}" ]]; then
-      found="${tracks[$f_label]}"
-      upstream="${found%%"$us"*}"; track="${found#*"$us"}"
-      if [[ -n "$upstream" && "$track" != "[gone]" ]]; then
-        if [[ -z "$track" ]]; then
-          sync="✓ clean"
-        else
-          ahead=""; behind=""
-          [[ "$track" == *"ahead "* ]] && { ahead="${track#*ahead }"; ahead="${ahead%%[],]*}"; }
-          [[ "$track" == *"behind "* ]] && { behind="${track#*behind }"; behind="${behind%%[],]*}"; }
-          sync=""
-          [[ -n "$ahead" ]]  && sync="$ahead ahead"
-          [[ -n "$behind" ]] && sync="${sync:+$sync · }$behind behind"
-        fi
-      fi
-    fi
-
+    [[ "$f_kind" == branch ]] && _gitwt_list_sync "${upstreams[$f_label]:-}"
     age="-"
-    [[ -n "$f_head" && -n "${ages[$f_head]+x}" ]] && age="${ages[$f_head]}"
-
-    changes="-"
-    if (( long )) && [[ -n "${counts[$n]+x}" ]]; then
-      found="${counts[$n]}"
-      if [[ "$found" == "?" ]]; then
-        changes="?"
-      else
-        read -r c_s c_m c_u c_c <<< "$found"
-        _gitwt_changes_text "$c_s" "$c_m" "$c_u" "$c_c"
-      fi
-    fi
-
+    # A bare repo has no HEAD, and an empty key isn't allowed in bash
+    [[ -n "$f_head" ]] && age="${ages[$f_head]:--}"
     _gitwt_rel_path "$f_path" "${main_root%/*}"
     locked=""
     [[ -n "$f_locked" ]] && locked="(locked)"
     mark=" "
     [[ "$f_path" == "$current" ]] && mark="*"
 
-    if (( long )); then table+=("$mark" "$f_label" "$sync" "$changes" "$age" "$rel" "$locked")
-    else table+=("$mark" "$f_label" "$sync" "$age" "$rel" "$locked")
+    if (( long )); then
+      _gitwt_list_changes "${counts[$n]:-}"
+      table+=("$mark" "$f_label" "$sync" "$changes" "$age" "$rel" "$locked")
+    else
+      table+=("$mark" "$f_label" "$sync" "$age" "$rel" "$locked")
     fi
   done
 
@@ -1819,6 +1736,102 @@ _gitwt_list_table() {
   else _gitwt_table -1 --underline - 6 "${table[@]}"
   fi
   if (( ${#stale_paths[@]} > 0 )); then _gitwt_stale_tip "${stale_paths[@]}"; fi
+}
+
+# Fills the caller's `upstreams`, keyed by branch, with "<upstream ref><US><track>" for each
+# worktree's branch, such as "refs/remotes/origin/x<US>[ahead 1, behind 2]", in one
+# command, against the last fetch. Only those branches are asked for, so a repo with many
+# other branches stays fast. lstrip=2 gives the plain name even when a tag or remote ref has
+# the same name, where refname:short would say heads/<name>. Reads the caller's `rows`.
+_gitwt_list_read_upstreams() {
+  local entry line us="$_GITWT_US" f_label f_path f_kind f_head f_locked f_branch
+  local -a refs
+  refs=()
+  for entry in "${rows[@]}"; do
+    _gitwt_row_fields "$entry"
+    [[ "$f_kind" == branch ]] && refs+=("refs/heads/$f_label")
+  done
+  (( ${#refs[@]} > 0 )) || return 0
+  while IFS= read -r line; do
+    upstreams[${line%%"$us"*}]="${line#*"$us"}"
+  done < <(git for-each-ref --format="%(refname:lstrip=2)$us%(upstream)$us%(upstream:track)" "${refs[@]}" 2>/dev/null)
+}
+
+# Fills the caller's `ages`, keyed by commit, with how long ago each worktree's HEAD was
+# committed ("2 hours ago"), in one command. Reads the caller's `rows`.
+_gitwt_list_read_ages() {
+  local entry line us="$_GITWT_US" f_label f_path f_kind f_head f_locked f_branch
+  local -a heads
+  heads=()
+  for entry in "${rows[@]}"; do
+    _gitwt_row_fields "$entry"
+    # An all-zero ID (40 or 64 digits) means a branch with no commits yet
+    [[ "$f_head" == *[!0]* ]] && heads+=("$f_head")
+  done
+  (( ${#heads[@]} > 0 )) || return 0
+  while IFS= read -r line; do
+    ages[${line%%"$us"*}]="${line#*"$us"}"
+  done < <(git log --no-walk --ignore-missing --format="%H$us%cr" "${heads[@]}" 2>/dev/null)
+}
+
+# Fills the caller's `counts`, keyed by row number, with "<staged> <modified> <untracked>
+# <conflicted>", or "?" when git status failed, for each worktree with files (not stale or
+# bare). Runs git status up to 8 at a time. Reads the caller's `rows`.
+_gitwt_list_read_changes() {
+  local entry line raw n=0 f_label f_path f_kind f_head f_locked f_branch scan=0
+  for entry in "${rows[@]}"; do
+    _gitwt_row_fields "$entry"
+    [[ "$f_kind" == branch || "$f_kind" == detached ]] && scan=1
+  done
+  (( scan )) || return 0
+  # $(...), not < <(...): in interactive zsh a process substitution doesn't get Ctrl-C, so
+  # the git status runs would carry on in the background after you interrupt. The loop
+  # uses `if`, not `&&`, so its last command never fails: with pipefail on, a failing loop
+  # would fail the whole pipeline.
+  raw="$(
+    for entry in "${rows[@]}"; do
+      n=$((n + 1))
+      _gitwt_row_fields "$entry"
+      if [[ "$f_kind" == branch || "$f_kind" == detached ]]; then
+        printf '%s\0%s\0' "$f_path" "$n"
+      fi
+    done | _gitwt_status_counts
+  )"
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && counts[${line%% *}]="${line#* }"
+  done <<< "$raw"
+}
+
+# Sets the caller's `sync` from a branch's "<upstream ref><US><track>" (see
+# _gitwt_list_read_upstreams): "✓ clean", "N ahead", "N behind", both, or "-" with no
+# upstream or a gone one.
+_gitwt_list_sync() {
+  local us="$_GITWT_US" upstream track ahead="" behind=""
+  sync="-"
+  [[ -n "$1" ]] || return 0
+  upstream="${1%%"$us"*}" track="${1#*"$us"}"
+  [[ -n "$upstream" && "$track" != "[gone]" ]] || return 0
+  if [[ -z "$track" ]]; then
+    sync="✓ clean"
+    return 0
+  fi
+  [[ "$track" == *"ahead "* ]] && { ahead="${track#*ahead }"; ahead="${ahead%%[],]*}"; }
+  [[ "$track" == *"behind "* ]] && { behind="${track#*behind }"; behind="${behind%%[],]*}"; }
+  sync=""
+  [[ -n "$ahead" ]] && sync="$ahead ahead"
+  [[ -n "$behind" ]] && sync="${sync:+$sync · }$behind behind"
+  return 0
+}
+
+# Sets the caller's `changes` from a worktree's counts (see _gitwt_list_read_changes):
+# "-" when there are none, "?" when git status failed, else as _gitwt_changes_text says.
+_gitwt_list_changes() {
+  local c_s c_m c_u c_c
+  changes="-"
+  [[ -n "$1" ]] || return 0
+  if [[ "$1" == "?" ]]; then changes="?"; return 0; fi
+  read -r c_s c_m c_u c_c <<< "$1"
+  _gitwt_changes_text "$c_s" "$c_m" "$c_u" "$c_c"
 }
 
 # Runs `git status` in each worktree given as NUL-separated "path, row number" pairs on stdin,
