@@ -250,6 +250,24 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   refute_output --partial "Note:"
 }
 
+@test "NEW-22: --from origin/b, with a local branch named origin/b: use the local one, noting it" {
+  remote_commit b
+  git fetch -q origin
+  git branch origin/b main
+  run "$GITWT_RUNNER" new x --from origin/b
+  assert_success
+  assert_output --partial "using your local branch 'origin/b', not the remote's 'b'"
+  assert_equal "$(git rev-parse x)" "$(git rev-parse refs/heads/origin/b)"
+}
+
+@test "NEW-23: a local branch named origin/x with a worktree: switch to it" {
+  git branch origin/feat main
+  git worktree add -q "$(wt origin-feat)" origin/feat
+  run "$GITWT_RUNNER" new origin/feat
+  assert_success
+  assert_output --partial "already has a worktree"
+}
+
 @test "NEW-24: origin/HEAD isn't a branch" {
   run "$GITWT_RUNNER" new origin/HEAD
   assert_failure 1
@@ -451,6 +469,17 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert_output --partial "'main' has no remote upstream"
 }
 
+@test "NEW-35: the base's upstream is gone: start from the local base, noting it" {
+  remote_commit base
+  git fetch -q origin
+  git branch --track base origin/base
+  git push -q origin --delete base
+  run "$GITWT_RUNNER" new x --from base --fetch
+  assert_success
+  assert_output --partial "'origin/base' no longer exists"
+  assert_equal "$(git rev-parse x)" "$(git rev-parse base)"
+}
+
 @test "NEW-36: --from origin/b --fetch starts from it as just fetched" {
   remote_commit b
   run "$GITWT_RUNNER" new x --from origin/b --fetch
@@ -535,11 +564,57 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   refute_output --partial "broken"
 }
 
+@test "NEW-41: x --fetch contacts only x's upstream remote" {
+  git init -q --bare -b main "$TEST_WORK_DIR/up.git"
+  git remote add up "$TEST_WORK_DIR/up.git"
+  git push -q up main
+  remote_commit feat up
+  git fetch -q up
+  git branch --track feat up/feat
+  git remote set-url origin "$TEST_WORK_DIR/does-not-exist.git"
+  remote_commit feat up
+  run "$GITWT_RUNNER" new feat --fetch
+  assert_success
+  refute_output --partial "'origin'"
+  assert_equal "$(git rev-parse feat)" "$(git -C "$TEST_WORK_DIR/clone-up" rev-parse feat)"
+}
+
+@test "NEW-43: --from <remote>/b --fetch fetches that remote too" {
+  git init -q --bare -b main "$TEST_WORK_DIR/up.git"
+  git remote add up "$TEST_WORK_DIR/up.git"
+  git push -q up main
+  remote_commit b up
+  run "$GITWT_RUNNER" new x --from up/b --fetch
+  assert_success
+  assert_equal "$(git rev-parse x)" "$(git -C "$TEST_WORK_DIR/clone-up" rev-parse b)"
+}
+
 @test "NEW-44: a failed fetch fails before anything else" {
   git remote set-url origin "$TEST_WORK_DIR/does-not-exist.git"
   run "$GITWT_RUNNER" new feat --fetch
   assert_failure 1
   assert_output --partial "couldn't fetch 'origin'"
+  run git show-ref --verify --quiet refs/heads/feat
+  assert_failure
+}
+
+@test "NEW-44: a failed fetch for an existing branch fails before adding anything" {
+  remote_commit feat
+  git fetch -q origin
+  git branch --track feat origin/feat
+  git remote set-url origin "$TEST_WORK_DIR/does-not-exist.git"
+  run "$GITWT_RUNNER" new feat --fetch
+  assert_failure 1
+  assert_output --partial "couldn't fetch 'origin'"
+  assert [ ! -e "$(wt feat)" ]
+}
+
+@test "NEW-45: a repo with no remotes: fail, naming gitwt new x without --fetch" {
+  git remote remove origin
+  run "$GITWT_RUNNER" new feat --fetch
+  assert_failure 1
+  assert_output --partial "no remote to fetch"
+  assert_output --partial "gitwt new feat"
   run git show-ref --verify --quiet refs/heads/feat
   assert_failure
 }
