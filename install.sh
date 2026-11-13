@@ -27,7 +27,7 @@ if (return 0 2>/dev/null); then
   return 1
 fi
 
-GITWT_VERSION="0.2.0"
+GITWT_VERSION="0.3.0"
 
 main() {
   set -euo pipefail
@@ -35,7 +35,8 @@ main() {
   local ref="${GITWT_REF:-v$GITWT_VERSION}"
   RAW_URL="https://raw.githubusercontent.com/ashikahmad/gitwt/$ref"
   INSTALL_DIR="$HOME/.config/gitwt"
-  FILES=(gitwt.sh _gitwt lib/args.sh lib/text.sh lib/paths.sh lib/help.txt)
+  # gitwt.sh last: it needs lib/, so if a copy fails partway, the old gitwt.sh stays in place
+  FILES=(lib/args.sh lib/text.sh lib/paths.sh lib/help.txt _gitwt gitwt.sh)
   SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/#whats-supported"
   TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0
   trap cleanup EXIT
@@ -210,7 +211,7 @@ install_files() {
       # (A link to nothing, say to a deleted clone, is replaced too.)
       PARTIAL="$dest.new.$$"
       mkdir -p "$(dirname "$dest")" || fail "could not create $(dirname "$dest")."
-      cp "$src" "$PARTIAL" || fail "could not write to $INSTALL_DIR."
+      cp "$src" "$PARTIAL" || fail "could not write to $(dirname "$dest")."
       mv -f "$PARTIAL" "$dest" || fail "could not replace $dest."
       PARTIAL=""
       if (( existed )); then green "  $f: updated"; else green "  $f: installed"; fi

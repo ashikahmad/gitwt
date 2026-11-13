@@ -174,7 +174,7 @@ install_from_clone() {
   mkdir -p "$HOME/.config/gitwt"; echo "old" > "$HOME/.config/gitwt/gitwt.sh"
   run env PATH="$T/bin:$PATH" FAKE_CURL_FAIL=1 bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash"
   assert_failure 1
-  assert_output --partial "could not download gitwt.sh"
+  assert_output --partial "could not download lib/args.sh"
   assert_equal "$(cat "$HOME/.config/gitwt/gitwt.sh")" "old"
   [[ ! -s "$HOME/.zshrc" ]]
 }
@@ -586,6 +586,18 @@ install_answering() {
   assert_failure 1
   assert_output --partial "isn't gitwt"
   [[ ! -e "$HOME/.config/gitwt/gitwt.sh" ]]
+}
+
+@test "install: if a lib/ file can't be written, the old gitwt.sh stays in place" {
+  : > "$HOME/.zshrc"
+  mkdir -p "$HOME/.config/gitwt/lib"
+  printf '# old gitwt\n' > "$HOME/.config/gitwt/gitwt.sh"
+  chmod 555 "$HOME/.config/gitwt/lib"
+  install_from_clone
+  chmod 755 "$HOME/.config/gitwt/lib"
+  assert_failure
+  assert_output --partial "could not write to $HOME/.config/gitwt/lib"
+  assert_equal "$(cat "$HOME/.config/gitwt/gitwt.sh")" "# old gitwt"
 }
 
 @test "install: sourced from zsh or sh, it doesn't close the shell" {

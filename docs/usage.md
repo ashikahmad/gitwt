@@ -75,12 +75,12 @@ It's run from an empty temporary folder because, next to gitwt's own files, the 
 
 ```bash
 mkdir -p ~/.config/gitwt/lib
-for f in gitwt.sh _gitwt lib/args.sh lib/text.sh lib/paths.sh lib/help.txt; do
-  curl -fsSL -o ~/.config/gitwt/$f https://raw.githubusercontent.com/ashikahmad/gitwt/v0.2.0/$f
+for f in lib/args.sh lib/text.sh lib/paths.sh lib/help.txt _gitwt gitwt.sh; do
+  curl -fsSL -o ~/.config/gitwt/$f https://raw.githubusercontent.com/ashikahmad/gitwt/v0.3.0/$f
 done
 ```
 
-(`v0.2.0` is this version's tag; the one-line install uses the same files. `gitwt.sh` loads the files in `lib/` from next to itself, following a symlink to it.) Then add to `~/.zshrc` or `~/.bashrc`:
+(`v0.3.0` is this version's tag; the one-line install uses the same files. `gitwt.sh` loads the files in `lib/` from next to itself, following a symlink to it.) Then add to `~/.zshrc` or `~/.bashrc`:
 
 ```bash
 source "$HOME/.config/gitwt/gitwt.sh"

@@ -44,7 +44,7 @@ unset _gitwt_lib
 # -----------------------------------------------------------------------------
 
 gitwt() {
-  local GITWT_VERSION="0.2.0"
+  local GITWT_VERSION="0.3.0"
 
   # gitwt needs zsh or bash 4+. In bash 3.2 (macOS's /bin/bash), parts of it fail with
   # cryptic errors or show wrong values, so stop every command here and say so. The
