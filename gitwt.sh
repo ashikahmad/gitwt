@@ -1282,30 +1282,7 @@ _gitwt_remove() {
 
   local main_root q lost=0 lost_vs="" t_path t_branch t_kind t_locked t_main t_root
   q="$(_gitwt_shq "$target")"
-
-  # RM-16: --branch on a branch with no worktree deletes it by the same rules
-  if (( delete_branch )) && ! _gitwt_is_path "$target" \
-      && git show-ref --verify --quiet "refs/heads/$target" \
-      && [[ -z "$(_gitwt_record_of_branch "$target")" ]]; then
-    t_branch="$target" t_kind=none
-    main_root="$(_gitwt_main_repo_root)"
-  else
-    _gitwt_resolve_target remove "$target" || return 1
-    main_root="$t_root"
-    if (( t_main )); then
-      echo "Error: that's the main repo, which can't be removed." >&2
-      return 1
-    fi
-    if (( delete_branch )) && [[ -z "$t_branch" ]]; then
-      echo "Error: that worktree has a detached HEAD, so there's no branch to delete." >&2
-      echo "To remove the worktree: gitwt remove $(_gitwt_shq "$t_path")" >&2
-      return 1
-    fi
-    if [[ -n "$t_locked" ]]; then
-      _gitwt_explain_locked "that worktree is locked, so gitwt won't remove it" "$t_path"
-      return 1
-    fi
-  fi
+  _gitwt_remove_target || return 1
 
   # Checked before anything is removed (RM-10)
   if (( delete_branch )); then
@@ -1328,30 +1305,12 @@ _gitwt_remove() {
     return 0
   fi
 
-  local wt_physical
-  wt_physical="$(_gitwt_physical "$t_path")"
+  (( force )) || _gitwt_remove_check_files || return 1
 
-  if (( ! force )); then
-    if [[ -n "$(git -C "$t_path" status --porcelain 2>/dev/null)" ]]; then
-      echo "Error: that worktree has uncommitted changes or untracked files. Commit or stash them first." >&2
-      echo "To remove it anyway: gitwt remove $q --force (this permanently discards them)." >&2
-      return 1
-    fi
-    if [[ -n "$(git -C "$t_path" submodule status 2>/dev/null | grep -v '^-')" ]]; then
-      echo "Error: that worktree has initialised submodules, which would be deleted with it." >&2
-      echo "To remove it anyway: gitwt remove $q --force" >&2
-      return 1
-    fi
-    _gitwt_check_listed_files "$t_path" "$main_root" "$target" || return 1
-    _gitwt_note_unlisted_ignored "$t_path" "$main_root"
-  fi
-
-  # Leave the worktree only now that removal goes ahead. Compare physical paths and whole
-  # path components, so a symlinked path or a sibling like feature-x-2 isn't mistaken for it.
-  local prev_dir="$PWD" inside=0 here
-  here="$(pwd -P)"
-  [[ "$here" == "$wt_physical" || "$here" == "$wt_physical/"* ]] && inside=1
-  if (( inside )); then
+  # Leave the worktree only now that removal goes ahead
+  local prev_dir="$PWD" inside=0 inside_rest
+  if _gitwt_in_dir "$(_gitwt_physical "$t_path")"; then
+    inside=1
     echo "Currently inside worktree — returning to main repo: $main_root"
     cd "$main_root" || return 1
   fi
@@ -1371,6 +1330,54 @@ _gitwt_remove() {
     _gitwt_delete_branch "$t_branch" "$lost" "$lost_vs" 1 || return 1
   fi
   return 0
+}
+
+# Sets the caller's t_* (as _gitwt_resolve_target does) and `main_root` for the worktree
+# `remove` acts on, failing on the main repo, a detached worktree with --branch, or a
+# locked one. With --branch, a local branch with no worktree gives t_kind=none (RM-16).
+# Reads the caller's target and delete_branch.
+_gitwt_remove_target() {
+  if (( delete_branch )) && ! _gitwt_is_path "$target" \
+      && git show-ref --verify --quiet "refs/heads/$target" \
+      && [[ -z "$(_gitwt_record_of_branch "$target")" ]]; then
+    t_branch="$target" t_kind=none
+    main_root="$(_gitwt_main_repo_root)"
+    return 0
+  fi
+  _gitwt_resolve_target remove "$target" || return 1
+  main_root="$t_root"
+  if (( t_main )); then
+    echo "Error: that's the main repo, which can't be removed." >&2
+    return 1
+  fi
+  if (( delete_branch )) && [[ -z "$t_branch" ]]; then
+    echo "Error: that worktree has a detached HEAD, so there's no branch to delete." >&2
+    echo "To remove the worktree: gitwt remove $(_gitwt_shq "$t_path")" >&2
+    return 1
+  fi
+  if [[ -n "$t_locked" ]]; then
+    _gitwt_explain_locked "that worktree is locked, so gitwt won't remove it" "$t_path"
+    return 1
+  fi
+}
+
+# Fails, saying what to do, when removing the caller's worktree (t_path) would lose files:
+# uncommitted changes, untracked files, initialised submodules, or changed or worktree-only
+# files listed in .worktreeinclude (RM-2 to RM-4). Otherwise notes the unlisted ignored files
+# that go with it (RM-1). Reads the caller's t_path, main_root, target and q.
+_gitwt_remove_check_files() {
+  if [[ -n "$(git -C "$t_path" status --porcelain 2>/dev/null)" ]]; then
+    echo "Error: that worktree has uncommitted changes or untracked files. Commit or stash them first." >&2
+    echo "To remove it anyway: gitwt remove $q --force (this permanently discards them)." >&2
+    return 1
+  fi
+  if [[ -n "$(git -C "$t_path" submodule status 2>/dev/null | grep -v '^-')" ]]; then
+    echo "Error: that worktree has initialised submodules, which would be deleted with it." >&2
+    echo "To remove it anyway: gitwt remove $q --force" >&2
+    return 1
+  fi
+  _gitwt_check_listed_files "$t_path" "$main_root" "$target" || return 1
+  _gitwt_note_unlisted_ignored "$t_path" "$main_root"
 }
 
 # For `remove --branch`: sets the caller's `lost` to the number of <branch>'s commits that
