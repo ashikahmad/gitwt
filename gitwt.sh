@@ -181,6 +181,10 @@ _gitwt_main_repo_root() {
     | awk 'NR==1 { sub(/^worktree /, ""); print; exit }'
 }
 
+# A worktree row's fields are joined by the unit separator, a control character no real
+# path contains, so paths with tabs or spaces survive.
+_GITWT_US=$'\037'
+
 # Reads `git worktree list --porcelain` once into the caller's `rows` array and `main_root`.
 # Each row is label (what `list` shows), path, kind (branch, detached, stale or bare), HEAD
 # commit, lock state (`locked` or empty) and branch (also kept for a stale worktree; empty
@@ -1654,31 +1658,26 @@ _gitwt_list() {
 # `gitwt ls -s`: branch and path only, from a single `git worktree list` and no other git
 # commands, with no header, for scripts.
 _gitwt_list_short() {
-  local main_root="" entry width=6 current rel mark padded
+  local main_root="" entry current rel mark
   local f_label f_path f_kind f_head f_locked f_branch
-  local -a rows stale_paths
-  rows=(); stale_paths=()
+  local -a rows stale_paths table
+  rows=(); stale_paths=(); table=()
   _gitwt_read_worktrees
   if [[ -z "$main_root" ]]; then
     echo "Error: not inside a git repo." >&2
     return 1
   fi
 
-  for entry in "${rows[@]}"; do
-    _gitwt_row_fields "$entry"
-    (( ${#f_label} > width )) && width=${#f_label}
-  done
   _gitwt_current_worktree "${rows[@]}"
-
   for entry in "${rows[@]}"; do
     _gitwt_row_fields "$entry"
     [[ "$f_kind" == stale ]] && stale_paths+=("${f_branch:-$f_path}")
     _gitwt_rel_path "$f_path" "${main_root%/*}"
     mark=" "
     [[ "$f_path" == "$current" ]] && mark="*"
-    _gitwt_pad "$f_label" "$width"
-    printf '%s %s  %s\n' "$mark" "$padded" "$rel"
+    table+=("$mark" "$f_label" "$rel")
   done
+  _gitwt_table -1 3 "${table[@]}"
 
   if (( ${#stale_paths[@]} > 0 )); then _gitwt_stale_tip "${stale_paths[@]}"; fi
 }
@@ -1759,12 +1758,12 @@ _gitwt_list_table() {
     done <<< "$raw"
   fi
 
-  # Rows for _gitwt_table: the * mark, then BRANCH, SYNC, [CHANGES,] LAST COMMIT, PATH,
-  # then (locked) after the path
+  # The table's cells, row by row: the * marker, BRANCH, SYNC, [CHANGES,] LAST COMMIT, PATH,
+  # and an unheaded column for (locked)
   local -a table
-  local sync changes age suffix found ahead behind
-  if (( long )); then table=("  ${us}BRANCH${us}SYNC${us}CHANGES${us}LAST COMMIT${us}PATH")
-  else table=("  ${us}BRANCH${us}SYNC${us}LAST COMMIT${us}PATH")
+  local sync changes age locked found ahead behind
+  if (( long )); then table=("" BRANCH SYNC CHANGES "LAST COMMIT" PATH "")
+  else table=("" BRANCH SYNC "LAST COMMIT" PATH "")
   fi
   _gitwt_current_worktree "${rows[@]}"
   n=0
@@ -1806,17 +1805,19 @@ _gitwt_list_table() {
     fi
 
     _gitwt_rel_path "$f_path" "${main_root%/*}"
-    suffix=""
-    [[ -n "$f_locked" ]] && suffix="   (locked)"
+    locked=""
+    [[ -n "$f_locked" ]] && locked="(locked)"
     mark=" "
     [[ "$f_path" == "$current" ]] && mark="*"
 
-    if (( long )); then table+=("$mark $us$f_label$us$sync$us$changes$us$age$us$rel$us$suffix")
-    else table+=("$mark $us$f_label$us$sync$us$age$us$rel$us$suffix")
+    if (( long )); then table+=("$mark" "$f_label" "$sync" "$changes" "$age" "$rel" "$locked")
+    else table+=("$mark" "$f_label" "$sync" "$age" "$rel" "$locked")
     fi
   done
 
-  if (( long )); then _gitwt_table 5 "${table[@]}"; else _gitwt_table 4 "${table[@]}"; fi
+  if (( long )); then _gitwt_table -1 --underline - 7 "${table[@]}"
+  else _gitwt_table -1 --underline - 6 "${table[@]}"
+  fi
   if (( ${#stale_paths[@]} > 0 )); then _gitwt_stale_tip "${stale_paths[@]}"; fi
 }
 

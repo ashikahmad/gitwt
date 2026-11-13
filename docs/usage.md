@@ -257,7 +257,7 @@ Shows every worktree of the repo, with `*` on the one you're in. It's instant, h
 ```text
 $ gitwt ls
   BRANCH               SYNC       LAST COMMIT      PATH
-  ──────────────────   ────────   ──────────────   ─────────────────────────────────
+  ------------------   --------   --------------   ---------------------------------
   main                 1 behind   49 minutes ago   myapp
   feature/dark-mode    1 ahead    49 minutes ago   worktrees/myapp/feature-dark-mode
 * feature/search       -          49 minutes ago   worktrees/myapp/feature-search
@@ -270,7 +270,7 @@ $ gitwt ls
 ```text
 $ gitwt ls -l
   BRANCH               SYNC       CHANGES                               LAST COMMIT      PATH
-  ──────────────────   ────────   ───────────────────────────────────   ──────────────   ─────────────────────────────────
+  ------------------   --------   -----------------------------------   --------------   ---------------------------------
   main                 1 behind   ✓ clean                               49 minutes ago   myapp
   feature/dark-mode    1 ahead    1 modified · 1 untracked              49 minutes ago   worktrees/myapp/feature-dark-mode
 * feature/search       -          1 staged · 1 modified · 3 untracked   49 minutes ago   worktrees/myapp/feature-search
@@ -294,11 +294,11 @@ Columns are as wide as their contents, counted in characters in a UTF-8 locale (
 
 ```text
 $ gitwt ls -s
-  main                myapp
-  feature/dark-mode   worktrees/myapp/feature-dark-mode
-* feature/search      worktrees/myapp/feature-search
-  fix/login-timeout   worktrees/myapp/fix-login-timeout
-  (detached:ec13cda)  worktrees/myapp/review
+  main                 myapp
+  feature/dark-mode    worktrees/myapp/feature-dark-mode
+* feature/search       worktrees/myapp/feature-search
+  fix/login-timeout    worktrees/myapp/fix-login-timeout
+  (detached:ec13cda)   worktrees/myapp/review
 ```
 
 ### `gitwt version` and `gitwt help`

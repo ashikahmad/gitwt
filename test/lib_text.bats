@@ -16,26 +16,43 @@ load 'lib_helper'
   assert_line --index 1 "[toolong]"
 }
 
-@test "rule: a ─ line of the given width" {
-  LC_ALL=en_US.UTF-8 lib_run text '_gitwt_rule 4; printf "[%s]\n" "$rule"; _gitwt_rule 0; printf "[%s]\n" "$rule"'
-  assert_line --index 0 "[────]"
-  assert_line --index 1 "[]"
+@test "rule: <chars> repeated and cut to the width; nothing without chars" {
+  LC_ALL=en_US.UTF-8 lib_run text '_gitwt_rule 4 -; printf "[%s]\n" "$rule"; _gitwt_rule 5 "-="; printf "[%s]\n" "$rule"; _gitwt_rule 3 ─; printf "[%s]\n" "$rule"; _gitwt_rule 4 ""; printf "[%s]\n" "$rule"'
+  assert_output "$(printf '%s\n' '[----]' '[-=-=-]' '[───]' '[]')"
 }
 
-@test "table: columns as wide as their widest cell, with a rule under the header" {
-  LC_ALL=en_US.UTF-8 lib_run text '
-    us="$_GITWT_US"
-    _gitwt_table 3 "  ${us}NAME${us}SYNC${us}PATH" "* ${us}main${us}✓ clean${us}repo" "  ${us}feature/long${us}-${us}wt/x${us}   (locked)"'
-  assert_line --index 0 "  NAME           SYNC      PATH"
-  assert_line --index 1 "  ────────────   ───────   ────"
-  assert_line --index 2 "* main           ✓ clean   repo"
-  assert_line --index 3 "  feature/long   -         wt/x   (locked)"
+@test "table: cells fill rows; columns as wide as their widest cell, 3 spaces apart" {
+  LC_ALL=en_US.UTF-8 lib_run text '_gitwt_table 3 a "✓ clean" x  longer - y'
+  assert_output "$(printf '%s\n' 'a        ✓ clean   x' 'longer   -         y')"
 }
 
-@test "table: empty cells keep their columns" {
-  lib_run text '
-    us="$_GITWT_US"
-    _gitwt_table 2 "${us}A${us}B" "${us}${us}x"'
-  assert_line --index 0 "A   B"
-  assert_line --index 2 "    x"
+@test "table: --underline underlines each non-empty header cell with its chars" {
+  lib_run text '_gitwt_table --underline = 3 NAME "" PATH  main x repo  feature/long yy wt/x'
+  assert_output "$(printf '%s\n' \
+    'NAME                PATH' \
+    '============        ====' \
+    'main           x    repo' \
+    'feature/long   yy   wt/x')"
+}
+
+@test "table: --header alone gives a header with no underline; no flag, no header" {
+  lib_run text '_gitwt_table --header 2 A B  1 2; echo "|"; _gitwt_table 2 A B  1 2'
+  assert_output "$(printf '%s\n' 'A   B' '1   2' '|' 'A   B' '1   2')"
+}
+
+@test "table: -1 joins the marker column with one space" {
+  lib_run text '_gitwt_table -1 --underline - 3 "" BRANCH PATH  "*" main repo  "" feat wt/feat'
+  assert_output "$(printf '%s\n' \
+    '  BRANCH   PATH' \
+    '  ------   -------' \
+    '* main     repo' \
+    '  feat     wt/feat')"
+}
+
+@test "table: an empty last cell leaves no trailing spaces; a filled one gets its column" {
+  lib_run text '_gitwt_table --underline - 3 A B ""  1 22 ""  333 4 "(locked)"'
+  assert_line --index 0 "A     B"
+  assert_line --index 1 "---   --"
+  assert_line --index 2 "1     22"
+  assert_line --index 3 "333   4    (locked)"
 }

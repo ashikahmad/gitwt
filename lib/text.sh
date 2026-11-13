@@ -1,10 +1,6 @@
 # gitwt: quoting, padding and tables. Sourced by gitwt.sh; no git in here. Works in zsh
 # and bash 4+.
 
-# Fields of a row (here, and in gitwt.sh's worktree rows) are joined by the unit separator,
-# a control character no real path contains, so paths with tabs or spaces survive.
-_GITWT_US=$'\037'
-
 # -----------------------------------------------------------------------------
 # MARK: - quoting
 # -----------------------------------------------------------------------------
@@ -36,52 +32,60 @@ _gitwt_pad() {
   padded="$1${spaces:0:$pad}"
 }
 
-# Sets the caller's `rule` to a ─ line <width> characters long.
+# Sets the caller's `rule` to <chars> repeated and cut to <width> characters; empty when
+# <chars> is.
 _gitwt_rule() {
-  local k=0
   rule=""
-  while (( k < $1 )); do rule="$rule─"; k=$((k + 1)); done
-  return 0
+  [[ -n "${2:-}" ]] || return 0
+  while (( ${#rule} < $1 )); do rule="$rule$2"; done
+  rule="${rule:0:$1}"
 }
 
-# Prints a table. Each <row> is fields joined by $_GITWT_US: a prefix printed as is, then
-# <columns> cells, then optionally a tail printed right after the last cell. The first row is
-# the header, with a ─ rule under each column. Cells are padded to their column's width in
-# characters, with 3 spaces between columns; the last column isn't padded.
+# Prints a table: _gitwt_table [-1] [--header] [--underline <chars>] <columns> <cell>...
+# The cells fill it row by row, <columns> to a row. Each column is padded to its widest cell
+# (counted in characters) and joined to the next by 3 spaces; with -1, the first column is
+# joined by 1 space instead, for a marker column such as *. Trailing spaces are dropped, so
+# an empty last cell leaves nothing behind.
+# --header makes the first row the header. --underline <chars> (which implies --header)
+# underlines each non-empty header cell with <chars> repeated to its column's width; with
+# just --header there's no underline.
 _gitwt_table() {
-  local columns="$1" us="$_GITWT_US" row rest cell k line padded rule prefix header=1
+  local first_gap="   " header=0 underline=""
+  while [[ "${1:-}" == -* ]]; do
+    case "$1" in
+      -1)          first_gap=" " ;;
+      --header)    header=1 ;;
+      --underline) header=1 underline="$2"; shift ;;
+    esac
+    shift
+  done
+  local columns="$1" cell k=0 n=0 w gap line="" under="" padded rule
   shift
   local -A width
-  for (( k = 0; k < columns; k++ )); do width[$k]=0; done
-
-  for row in "$@"; do
-    rest="${row#*"$us"}"
-    for (( k = 0; k < columns; k++ )); do
-      cell="${rest%%"$us"*}"
-      if [[ "$rest" == *"$us"* ]]; then rest="${rest#*"$us"}"; else rest=""; fi
-      (( ${#cell} > ${width[$k]} )) && width[$k]=${#cell}
-    done
+  for cell in "$@"; do
+    (( ${#cell} > ${width[$k]:-0} )) && width[$k]=${#cell}
+    k=$(( (k + 1) % columns ))
   done
 
-  for row in "$@"; do
-    prefix="${row%%"$us"*}" rest="${row#*"$us"}" line="${row%%"$us"*}"
-    for (( k = 0; k < columns; k++ )); do
-      cell="${rest%%"$us"*}"
-      if [[ "$rest" == *"$us"* ]]; then rest="${rest#*"$us"}"; else rest=""; fi
-      if (( k + 1 < columns )); then _gitwt_pad "$cell" "${width[$k]}"; line="$line$padded   "
-      else line="$line$cell"
+  k=0
+  for cell in "$@"; do
+    w="${width[$k]:-0}" gap="   "
+    (( k == 0 )) && gap="$first_gap"
+    rule=""
+    (( header && n < columns )) && [[ -n "$cell" ]] && _gitwt_rule "$w" "$underline"
+    if (( k + 1 < columns )); then
+      _gitwt_pad "$cell" "$w"; line="$line$padded$gap"
+      _gitwt_pad "$rule" "$w"; under="$under$padded$gap"
+    else
+      line="$line$cell"
+      printf '%s\n' "${line%"${line##*[! ]}"}"
+      if (( header && n < columns )) && [[ -n "$underline" ]]; then
+        under="$under$rule"
+        printf '%s\n' "${under%"${under##*[! ]}"}"
       fi
-    done
-    printf '%s%s\n' "$line" "$rest"
-    if (( header )); then
-      header=0 line="$prefix"
-      for (( k = 0; k < columns; k++ )); do
-        _gitwt_rule "${width[$k]}"
-        line="$line$rule"
-        (( k + 1 < columns )) && line="$line   "
-      done
-      printf '%s\n' "$line"
+      line="" under=""
     fi
+    k=$(( (k + 1) % columns )) n=$((n + 1))
   done
   return 0
 }
