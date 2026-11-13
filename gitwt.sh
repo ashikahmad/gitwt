@@ -729,7 +729,7 @@ _gitwt_fetch() {
   fi
   git config --get-all "remote.$remote.fetch" 2>/dev/null | grep -q 'refs/heads/\*' && return 0
   for b in "$@"; do
-    if ! out="$(git fetch "$remote" "+refs/heads/$b:refs/remotes/$remote/$b" 2>&1)"; then
+    if ! out="$(git fetch "$remote" "+refs/heads/${b}:refs/remotes/$remote/$b" 2>&1)"; then
       if [[ "$out" == *"couldn't find remote ref"* ]]; then
         git update-ref -d "refs/remotes/$remote/$b" 2>/dev/null
       else
@@ -746,7 +746,7 @@ _gitwt_fetch() {
 # and 2 when the remote doesn't have it.
 _gitwt_fetch_tag() {
   local remote="$1" tag="$2" out
-  if out="$(git fetch "$remote" "refs/tags/$tag:refs/tags/$tag" 2>&1)"; then return 0; fi
+  if out="$(git fetch "$remote" "refs/tags/${tag}:refs/tags/$tag" 2>&1)"; then return 0; fi
   [[ "$out" == *"couldn't find remote ref"* ]] && return 2
   if [[ "$out" == *"would clobber existing tag"* || "$out" == *"rejected"* ]]; then
     echo "Error: '$remote' has moved tag '$tag', and your copy is older." >&2
@@ -948,7 +948,7 @@ _gitwt_new_base() {
   on=()
   while IFS= read -r r; do [[ -n "$r" ]] && on+=("$r"); done < <(_gitwt_remotes_having "$b")
   if (( ${#on[@]} > 0 )); then
-    echo "Error: there's no local branch '$b'; '${on[0]}' has one." >&2
+    echo "Error: there's no local branch '$b'; '${on[@]:0:1}' has one." >&2
     for r in "${on[@]}"; do
       echo "To start from it: --from $r/$(_gitwt_shq "$b")$( (( fetching )) && echo " --fetch")" >&2
     done
@@ -1049,7 +1049,7 @@ _gitwt_new() {
     while IFS= read -r r; do [[ -n "$r" ]] && known+=("$r"); done < <(_gitwt_remotes_having "$x")
     if [[ -n "$from" ]]; then
       if (( ${#known[@]} > 0 && ! fetch )); then
-        _gitwt_new_explain_exists "$branch" "${known[0]}" 0
+        _gitwt_new_explain_exists "$branch" "${known[@]:0:1}" 0
         return 1
       fi
       _gitwt_new_base "$from" "$fetch" || return 1
@@ -1195,12 +1195,12 @@ _gitwt_new_bare() {
 
   if (( ${#known[@]} > 0 )); then
     if [[ -n "$from" ]]; then
-      _gitwt_new_explain_exists "$branch" "${known[0]}" "$fetch"
+      _gitwt_new_explain_exists "$branch" "${known[@]:0:1}" "$fetch"
       return 1
     fi
     local pick=""
     if (( ${#known[@]} == 1 )); then
-      pick="${known[0]}"
+      pick="${known[@]:0:1}"
     else
       local default
       default="$(git config --get checkout.defaultRemote 2>/dev/null)"

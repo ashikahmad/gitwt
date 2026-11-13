@@ -68,7 +68,7 @@ Don't reopen these without a reason:
 
 ## Working notes and gotchas
 
-- **Tests:** `git submodule update --init` first, then `./run_tests.sh` (bats, ~4 min). Check zsh by hand: `zsh -f -c 'source ./gitwt.sh; …'`, and interactively via `script -qec "zsh -f -i" /dev/null`. `test/install.bats` uses a fake `curl` and runs from an unrelated folder; the read-only-file test skips as root, so check that case as a non-root user (`runuser -u nobody …`).
+- **Tests:** `git submodule update --init` first, then `./run_tests.sh` (bats, ~4 min). `GITWT_TEST_SHELL=zsh ./run_tests.sh` runs every gitwt command in the tests under zsh instead (the installer tests don't use it); it catches zsh-only bugs such as a local named `path`, or `$x:r` read as a history modifier. `test/completion.bats` checks `_gitwt` in zsh. Check zsh by hand too: `zsh -f -c 'source ./gitwt.sh; …'`, and interactively via `script -qec "zsh -f -i" /dev/null`. `test/install.bats` uses a fake `curl` and runs from an unrelated folder; the read-only-file test skips as root, so check that case as a non-root user (`runuser -u nobody …`).
 - **zsh traps found this session:** re-declaring `local x` inside a loop prints `x=…`; a process substitution `< <(…)` doesn't get Ctrl-C in interactive zsh (use `$(…)`); pattern-matching against one long string is slow (use associative arrays); unquoted variables don't word-split.
 - **Speed:** every `$(func)` is a subshell; in loops, have helpers set variables instead.
 - **Counting characters:** mawk counts bytes; measure widths in bash with a UTF-8 locale.
