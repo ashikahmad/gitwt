@@ -1133,7 +1133,7 @@ _gitwt_new_track() {
   (( stale )) && when=" (as of your last fetch)"
   wt_dir="$(_gitwt_new_path "$branch")" || return 1
   echo "Creating '$branch' tracking '$rname'$when at: $wt_dir"
-  git worktree add --no-track -b "$branch" "$wt_dir" "$rname" || return 1
+  _gitwt_add_new_branch "$branch" "$wt_dir" "$rname" || return 1
   _gitwt_set_upstream "$branch" "$rname"
   _gitwt_finish_new "$wt_dir" "$branch"
 }
@@ -1143,8 +1143,18 @@ _gitwt_new_branch() {
   local branch="$1" base="$2" base_name="$3" wt_dir
   wt_dir="$(_gitwt_new_path "$branch")" || return 1
   echo "Creating new branch '$branch' from '$base_name' at: $wt_dir"
-  git worktree add --no-track -b "$branch" "$wt_dir" "$base" || return 1
+  _gitwt_add_new_branch "$branch" "$wt_dir" "$base" || return 1
   _gitwt_finish_new "$wt_dir" "$branch"
+}
+
+# Adds a worktree at <dir> on a new <branch> starting at <start>. git creates the branch before
+# the folder, so if adding fails, the branch it left is deleted: a refused new changes nothing.
+_gitwt_add_new_branch() {
+  local existed=0
+  git show-ref --verify --quiet "refs/heads/$1" && existed=1
+  git worktree add --no-track -b "$1" "$2" "$3" && return 0
+  (( existed )) || git branch -q -D "$1" >/dev/null 2>&1
+  return 1
 }
 
 # Prints where <branch>'s worktree goes, failing (with why) when that folder is taken.

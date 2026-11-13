@@ -335,6 +335,24 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   refute_output --partial "Creating"
 }
 
+@test "NEW-50: when adding the worktree fails, the new branch it made is gone too" {
+  remote_commit feat
+  git fetch -q origin
+  mkdir -p "$(wt '')"
+  chmod 555 "$(wt '')"
+  run "$GITWT_RUNNER" new feat
+  assert_failure 1
+  run "$GITWT_RUNNER" new fresh
+  assert_failure 1
+  chmod 755 "$(wt '')"
+  run git show-ref --verify --quiet refs/heads/feat
+  assert_failure
+  run git show-ref --verify --quiet refs/heads/fresh
+  assert_failure
+  run git config --get branch.feat.remote
+  assert_failure
+}
+
 # -----------------------------------------------------------------------------
 # MARK: - --fetch
 # -----------------------------------------------------------------------------

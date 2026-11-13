@@ -216,6 +216,7 @@ gitwt runs `git fetch --prune <remote>` once for each remote involved, before de
 | NEW-47 | The worktree folder is taken | Fail, saying what's using it (a branch, another repo, a plain folder) | ✓ |
 | NEW-48 | `gitwt.path` is invalid | Fail before anything is created | ✓ |
 | NEW-49 | `<branch>` isn't a valid branch name | Fail with git's reason, before anything is created | ✎ |
+| NEW-50 | Adding the worktree fails after git made the new branch (for example, the folder can't be written) | Delete that branch, so the failed command leaves nothing behind | ✚ |
 | NEW-50 | After the worktree is added | Set it up (SETUP-1 to SETUP-4), then switch to it | ✓ |
 
 ---
