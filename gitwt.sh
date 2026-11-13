@@ -4,7 +4,6 @@
 #   source ~/.config/gitwt/gitwt.sh
 
 gitwt() {
-  local cmd="${1:-help}"
   local GITWT_VERSION="0.2.0"
 
   # gitwt needs zsh or bash 4+. In bash 3.2 (macOS's /bin/bash), parts of it fail with
@@ -16,14 +15,17 @@ gitwt() {
     return 1
   fi
 
+  local cmd="${1:-help}"
+  (( $# > 0 )) && shift
   case "$cmd" in
-    new)               _gitwt_new    "${@:2}" ;;
-    remove)            _gitwt_remove "${@:2}" ;;
-    switch|sw)         _gitwt_switch "${@:2}" ;;
-    move|mv)           _gitwt_move   "${@:2}" ;;
-    list|ls)           _gitwt_list   "${@:2}" ;;
-    version|--version|-v) echo "gitwt $GITWT_VERSION" ;;
-    help|*)            _gitwt_help ;;
+    new)                  _gitwt_new     "$@" ;;
+    switch|sw)            _gitwt_switch  "$@" ;;
+    remove|rm)            _gitwt_remove  "$@" ;;
+    move|mv)              _gitwt_move    "$@" ;;
+    list|ls)              _gitwt_list    "$@" ;;
+    version|--version|-v) _gitwt_version "$@" ;;
+    help|--help|-h)       _gitwt_help    "$@" ;;
+    *)                    _gitwt_unknown_command "$cmd" ;;
   esac
 }
 
@@ -317,33 +319,401 @@ _gitwt_finish_new() {
 }
 
 # -----------------------------------------------------------------------------
+# MARK: - arguments and targets
+# -----------------------------------------------------------------------------
+
+_GITWT_COMMANDS=(new switch remove move list version help)
+
+# Prints a command's usage and what it does. Aliases give their command's usage.
+_gitwt_usage() {
+  case "$1" in
+    new)
+      echo "Usage: gitwt new <branch> [--from <base>] [--fetch]"
+      echo "Makes sure <branch> has a worktree, then cd's into it. <remote>/<branch> means that"
+      echo "remote's branch. --from sets where a new branch starts; --fetch fetches first." ;;
+    switch|sw)
+      echo "Usage: gitwt switch <branch>      (alias: sw)"
+      echo "cd's into that branch's worktree. To go to a folder, use cd." ;;
+    remove|rm)
+      echo "Usage: gitwt remove <branch or path> [--branch] [--force]      (alias: rm)"
+      echo "Removes that worktree. --branch also deletes the branch, only if no commits would be"
+      echo "lost; --force goes ahead even if files or (with --branch) commits are lost." ;;
+    move|mv)
+      echo "Usage: gitwt move <branch or path> [<new path>]      (alias: mv)"
+      echo "Moves that worktree to <new path>, or to where gitwt.path puts the branch." ;;
+    list|ls)
+      echo "Usage: gitwt list [-l | -s]      (alias: ls)"
+      echo "Shows every worktree. -l adds each one's changes; -s is branch and path only." ;;
+    version)
+      echo "Usage: gitwt version      (also: gitwt -v, gitwt --version)"
+      echo "Prints the gitwt version." ;;
+    help)
+      echo "Usage: gitwt help [<command>]      (also: gitwt -h, gitwt --help, gitwt <command> --help)"
+      echo "Prints the command summary, or one command's usage." ;;
+  esac
+}
+
+# Fails with <message> and the command's usage, on stderr.
+_gitwt_usage_error() {
+  echo "Error: $2" >&2
+  _gitwt_usage "$1" >&2
+  return 1
+}
+
+# Parses a command's arguments. Call as:
+#   _gitwt_parse_args <command> <max positional> <flag>... -- "$@"
+# A flag is `--fetch`, `--from=` (takes a value) or `-l|--long` (several spellings). Sets the
+# caller's `pos` array (the arguments) and `opts` associative array, keyed by the flag's last
+# spelling without dashes (`opts[from]`, `opts[long]`). Returns 2 after printing the usage for
+# -h or --help, and 1 after an error.
+_gitwt_parse_args() {
+  local cmd="$1" max="$2"
+  shift 2
+  local -a flags
+  flags=()
+  while (( $# > 0 )) && [[ "$1" != "--" ]]; do flags+=("$1"); shift; done
+  shift
+
+  local a name val has_val f spellings key takes found only_args=0
+  while (( $# > 0 )); do
+    a="$1"; shift
+    if (( only_args )) || [[ "$a" != -?* ]]; then
+      pos+=("$a"); continue
+    fi
+    case "$a" in
+      --) only_args=1; continue ;;
+      -h|--help) _gitwt_usage "$cmd"; return 2 ;;
+    esac
+
+    name="${a%%=*}" val="" has_val=0
+    [[ "$a" == *=* ]] && { val="${a#*=}"; has_val=1; }
+    found=0
+    for f in "${flags[@]}"; do
+      spellings="${f%=}"
+      [[ "|$spellings|" == *"|$name|"* ]] || continue
+      found=1
+      takes=0; [[ "$f" == *= ]] && takes=1
+      key="${spellings##*|}"; key="${key#-}"; key="${key#-}"
+      break
+    done
+    (( found )) || { _gitwt_usage_error "$cmd" "unknown option '$name'."; return 1; }
+
+    if (( takes )); then
+      if (( ! has_val )); then
+        if (( $# == 0 )) || [[ -z "$1" || "$1" == -* ]]; then
+          _gitwt_usage_error "$cmd" "$name needs a value."; return 1
+        fi
+        val="$1"; shift
+      elif [[ -z "$val" ]]; then
+        _gitwt_usage_error "$cmd" "$name needs a value."; return 1
+      fi
+      if [[ -n "${opts[$key]+x}" && "${opts[$key]}" != "$val" ]]; then
+        _gitwt_usage_error "$cmd" "$name was given twice, as '${opts[$key]}' and '$val'."; return 1
+      fi
+      opts[$key]="$val"
+    else
+      (( has_val )) && { _gitwt_usage_error "$cmd" "$name doesn't take a value."; return 1; }
+      opts[$key]=1
+    fi
+  done
+
+  if (( ${#pos[@]} > max )); then
+    _gitwt_usage_error "$cmd" "too many arguments."; return 1
+  fi
+  return 0
+}
+
+# Fails unless the current folder is inside a git repo.
+_gitwt_require_repo() {
+  git rev-parse --git-dir >/dev/null 2>&1 && return 0
+  echo "Error: not inside a git repo." >&2
+  return 1
+}
+
+# Prints the command closest to <typo>, if there's one clear match (edit distance 1 or 2,
+# with swapped letters counting as 1, and no tie).
+_gitwt_closest_command() {
+  printf '%s\n' "${_GITWT_COMMANDS[@]}" | awk -v typo="$1" '
+    function dist(a, b,   i, j, la, lb, d, cost, v) {
+      la = length(a); lb = length(b)
+      for (i = 0; i <= la; i++) d[i, 0] = i
+      for (j = 0; j <= lb; j++) d[0, j] = j
+      for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
+        cost = substr(a, i, 1) == substr(b, j, 1) ? 0 : 1
+        v = d[i-1, j] + 1
+        if (d[i, j-1] + 1 < v) v = d[i, j-1] + 1
+        if (d[i-1, j-1] + cost < v) v = d[i-1, j-1] + cost
+        if (i > 1 && j > 1 && substr(a, i, 1) == substr(b, j-1, 1) && substr(a, i-1, 1) == substr(b, j, 1) && d[i-2, j-2] + 1 < v) v = d[i-2, j-2] + 1
+        d[i, j] = v
+      }
+      return d[la, lb]
+    }
+    { n = dist(typo, $0); if (n < best || best == "") { best = n; name = $0; ties = 0 } else if (n == best) ties++ }
+    END { if (best != "" && best <= 2 && !ties) print name }
+  '
+}
+
+# Quotes <string> for pasting into a shell, only when it needs it.
+_gitwt_shq() {
+  if [[ "$1" =~ ^[A-Za-z0-9_./@%+=:,-]+$ ]]; then printf '%s' "$1"; else _gitwt_quote "$1"; fi
+}
+
+# Whether <arg> is written as a path: . .. or starting with / ./ ../ ~. Anything else is a
+# branch name.
+_gitwt_is_path() {
+  case "$1" in
+    .|..|/*|./*|../*|"~"|"~/"*) return 0 ;;
+  esac
+  return 1
+}
+
+# Prints <path> as an absolute path, with ~ expanded and . and .. resolved, without
+# following symlinks.
+_gitwt_abs_path() {
+  local p="$1"
+  case "$p" in
+    "~") p="$HOME" ;;
+    "~/"*) p="$HOME/${p#"~/"}" ;;
+  esac
+  [[ "$p" == /* ]] || p="$PWD/$p"
+  _gitwt_normalize_path "$p"
+}
+
+# Prints the physical path of an existing folder, or nothing.
+_gitwt_physical() {
+  [[ -d "$1" ]] && (cd "$1" 2>/dev/null && pwd -P)
+}
+
+# Finds the worktree <target> names, for <command> (switch, remove or move). On success sets
+# the caller's t_path, t_branch (empty when detached), t_kind (branch, detached or stale),
+# t_locked (`locked` or empty) and t_main (1 for the main repo). A stale worktree is only
+# returned to `remove`. On failure prints why and what to run instead, and returns 1.
+_gitwt_resolve_target() {
+  local cmd="$1" target="$2"
+  local main_root="" entry f_label f_path f_kind f_head f_locked n=0
+  local -a rows
+  rows=()
+  _gitwt_read_worktrees
+  t_path="" t_branch="" t_kind="" t_locked="" t_main=0
+
+  local found="" found_n=0
+  if _gitwt_is_path "$target"; then
+    if [[ "$cmd" == switch ]]; then
+      echo "Error: switch takes a branch; to go to a folder, use: cd $(_gitwt_shq "$target")" >&2
+      return 1
+    fi
+    local want want_phys row_phys inside="" inside_len=0
+    want="$(_gitwt_abs_path "$target")"
+    want_phys="$(_gitwt_physical "$want")"
+    for entry in "${rows[@]}"; do
+      n=$((n + 1))
+      _gitwt_row_fields "$entry"
+      [[ "$f_kind" == bare ]] && continue
+      row_phys="$(_gitwt_physical "$f_path")"
+      if [[ "$f_path" == "$want" || ( -n "$want_phys" && ( "$f_path" == "$want_phys" || "$row_phys" == "$want_phys" ) ) ]]; then
+        found="$entry" found_n=$n
+        break
+      fi
+      if [[ -n "$want_phys" && -n "$row_phys" && "$want_phys" == "$row_phys/"* ]] && (( ${#row_phys} > inside_len )); then
+        inside="$f_path" inside_len=${#row_phys}
+      fi
+    done
+    if [[ -z "$found" ]]; then
+      if [[ -n "$inside" ]]; then
+        echo "Error: $target is inside a worktree, not its top folder: $inside" >&2
+        echo "To $cmd the whole worktree: gitwt $cmd $(_gitwt_shq "$inside")" >&2
+      else
+        echo "Error: not a worktree of this repo: $want" >&2
+        echo "To see them all: gitwt list" >&2
+      fi
+      return 1
+    fi
+  else
+    for entry in "${rows[@]}"; do
+      n=$((n + 1))
+      _gitwt_row_fields "$entry"
+      if [[ "$f_kind" == branch && "$f_label" == "$target" ]]; then
+        found="$entry" found_n=$n
+        break
+      fi
+    done
+    # A stale row's label is "(stale)", so look its branch up from git's records
+    if [[ -z "$found" ]] && git show-ref --verify --quiet "refs/heads/$target"; then
+      local stale_path
+      stale_path="$(_gitwt_stale_path_of "$target")"
+      if [[ -n "$stale_path" ]]; then
+        n=0
+        for entry in "${rows[@]}"; do
+          n=$((n + 1))
+          _gitwt_row_fields "$entry"
+          [[ "$f_path" == "$stale_path" ]] && { found="$entry" found_n=$n; break; }
+        done
+      fi
+    fi
+    [[ -n "$found" ]] || { _gitwt_explain_no_worktree "$cmd" "$target"; return 1; }
+  fi
+
+  _gitwt_row_fields "$found"
+  t_path="$f_path" t_kind="$f_kind" t_locked="$f_locked"
+  (( found_n == 1 )) && t_main=1
+  if [[ "$f_kind" == branch ]]; then t_branch="$f_label"
+  elif [[ "$f_kind" == stale ]]; then t_branch="$(_gitwt_branch_at "$f_path")"
+  fi
+
+  if [[ "$t_kind" == stale && "$cmd" != remove ]]; then
+    echo "Error: the worktree's folder is gone: $t_path" >&2
+    echo "To drop that record: gitwt remove $(_gitwt_shq "${t_branch:-$t_path}")" >&2
+    return 1
+  fi
+  return 0
+}
+
+# Prints the branch git's records have checked out at <path>, or nothing.
+_gitwt_branch_at() {
+  git worktree list --porcelain 2>/dev/null | GITWT_TARGET="$1" awk '
+    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
+    /^worktree / { path = substr($0, 10) }
+    /^branch /   { if (path == target) { b = substr($0, 8); sub(/^refs\/heads\//, "", b); print b; exit } }
+  '
+}
+
+# Prints the path of a stale worktree that has <branch> checked out, or nothing.
+_gitwt_stale_path_of() {
+  git worktree list --porcelain 2>/dev/null | GITWT_TARGET="refs/heads/$1" awk '
+    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
+    /^worktree / { path = substr($0, 10) }
+    /^branch /   { if (substr($0, 8) == target) { print path; exit } }
+  ' | while IFS= read -r p; do [[ -d "$p" ]] || printf '%s\n' "$p"; done
+}
+
+# Explains why branch-like <target> names no worktree, for <command> (TGT-6 to TGT-9, TGT-11).
+_gitwt_explain_no_worktree() {
+  local cmd="$1" target="$2" q
+  q="$(_gitwt_shq "$target")"
+
+  # The label `list` shows for a detached worktree
+  local sha="${target#"(detached:"}" p
+  sha="${sha%")"}"
+  if [[ "$target" == "(detached:"*")" && -n "$sha" && "$sha" != *[!0-9a-f]* ]]; then
+    p="$(git worktree list --porcelain 2>/dev/null | GITWT_SHA="$sha" awk '
+      BEGIN        { sha = ENVIRON["GITWT_SHA"] }
+      /^worktree / { path = substr($0, 10) }
+      /^HEAD /     { head = substr($0, 6) }
+      /^detached/  { if (index(head, sha) == 1) { print path; exit } }
+    ')"
+    if [[ -n "$p" ]]; then
+      echo "Error: '$target' is the label 'gitwt list' shows for a detached worktree, not its name." >&2
+      if [[ "$cmd" == switch ]]; then echo "To go there: cd $(_gitwt_shq "$p")" >&2
+      else echo "To name it by its path: gitwt $cmd $(_gitwt_shq "$p")" >&2
+      fi
+      return 0
+    fi
+  fi
+
+  if git show-ref --verify --quiet "refs/heads/$target"; then
+    echo "Error: '$target' has no worktree." >&2
+    if [[ "$cmd" == remove ]]; then echo "To delete the branch: gitwt remove $q --branch" >&2
+    else echo "To make one: gitwt new $q" >&2
+    fi
+    return 0
+  fi
+
+  # <remote>/<x>: worktrees hold local branches
+  local remote rest
+  if _gitwt_split_remote "$target"; then
+    remote="$_gitwt_remote" rest="$_gitwt_rest"
+    if [[ -n "$rest" ]]; then
+      echo "Error: '$target' names a branch on '$remote', and worktrees hold local branches." >&2
+      if [[ -n "$(_gitwt_worktree_of_branch "$rest")" ]]; then
+        echo "For your local '$rest': gitwt $cmd $(_gitwt_shq "$rest")" >&2
+      elif [[ "$cmd" == switch ]]; then
+        echo "To make a worktree for it: gitwt new $q" >&2
+      fi
+      return 0
+    fi
+  fi
+
+  if [[ -n "$(git for-each-ref --format='%(refname)' "refs/remotes/*/$target" 2>/dev/null | grep -v '/HEAD$' | head -1)" ]]; then
+    echo "Error: '$target' isn't a local branch, so it has no worktree; it's only on a remote." >&2
+    [[ "$cmd" == switch ]] && echo "To work on it: gitwt new $q" >&2
+    return 0
+  fi
+
+  # A PATH as `gitwt list` shows it
+  local main_root="" entry f_label f_path f_kind f_head f_locked rel
+  local -a rows
+  rows=()
+  _gitwt_read_worktrees
+  for entry in "${rows[@]}"; do
+    _gitwt_row_fields "$entry"
+    _gitwt_rel_path "$f_path" "${main_root%/*}"
+    if [[ "$rel" == "$target" || "$rel" == "${target%/}" ]]; then
+      echo "Error: no branch named '$target'. It's the path 'gitwt list' shows for: $f_path" >&2
+      if [[ "$cmd" == switch ]]; then echo "To go there: cd $(_gitwt_shq "$f_path")" >&2
+      else echo "To name it by its path: gitwt $cmd $(_gitwt_shq "$f_path")" >&2
+      fi
+      return 0
+    fi
+  done
+
+  echo "Error: no branch or worktree named '$target'." >&2
+  echo "To see them all: gitwt list" >&2
+}
+
+# If <name> starts with a configured remote's name and a slash, sets _gitwt_remote and
+# _gitwt_rest (the part after the slash) and returns 0. The longest remote name wins.
+_gitwt_split_remote() {
+  local r best=""
+  _gitwt_remote="" _gitwt_rest=""
+  while IFS= read -r r; do
+    [[ -n "$r" && "$1" == "$r/"* && ${#r} -gt ${#best} ]] && best="$r"
+  done < <(git remote 2>/dev/null)
+  [[ -n "$best" ]] || return 1
+  _gitwt_remote="$best" _gitwt_rest="${1#"$best/"}"
+}
+
+# Prints the path of the live worktree that has local <branch> checked out, or nothing.
+_gitwt_worktree_of_branch() {
+  local p
+  p="$(git worktree list --porcelain 2>/dev/null | GITWT_TARGET="refs/heads/$1" awk '
+    BEGIN        { target = ENVIRON["GITWT_TARGET"] }
+    /^worktree / { path = substr($0, 10) }
+    /^branch /   { if (substr($0, 8) == target) { print path; exit } }
+  ')"
+  [[ -n "$p" && -d "$p" ]] && printf '%s\n' "$p"
+  return 0
+}
+
+# -----------------------------------------------------------------------------
 # MARK: - subcommands
 # -----------------------------------------------------------------------------
 
-_gitwt_new() {
-  local branch="" from_branch="" do_fetch=0
+_gitwt_unknown_command() {
+  local close
+  close="$(_gitwt_closest_command "$1")"
+  echo "Error: unknown command '$1'." >&2
+  [[ -n "$close" ]] && echo "Did you mean: gitwt $close" >&2
+  echo "Commands: new, switch (sw), remove (rm), move (mv), list (ls), version, help" >&2
+  return 1
+}
 
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --fetch)  do_fetch=1 ; shift ;;
-      --from=*) set -- --from "${1#--from=}" "${@:2}" ;;
-      --from)
-        # A bare `shift 2` fails without shifting when the value is missing, which loops forever.
-        if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
-          echo "Error: --from requires a base branch." >&2
-          echo "Usage: gitwt new <branch-name> [--from <base>] [--fetch]" >&2
-          return 1
-        fi
-        from_branch="$2" ; shift 2 ;;
-      *)        branch="$1" ; shift ;;
-    esac
-  done
+_gitwt_version() {
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args version 0 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  echo "gitwt $GITWT_VERSION"
+}
+
+_gitwt_new() {
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args new 1 --fetch --from= -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  set -- "${pos[@]}"
+  local branch="${1:-}" from_branch="${opts[from]:-}" do_fetch="${opts[fetch]:-0}"
 
   if [[ -z "$branch" ]]; then
-    echo "Usage: gitwt new <branch-name> [--from <base>] [--fetch]" >&2
-    echo "Example: gitwt new feature/dark-mode --from develop" >&2
+    _gitwt_usage_error new "gitwt new needs a branch."
     return 1
   fi
+  _gitwt_require_repo || return 1
 
   # If branch already has a worktree, suggest switch
   if git worktree list --porcelain 2>/dev/null | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }' | grep -qxF "$branch"; then
@@ -434,18 +804,24 @@ _gitwt_new() {
 }
 
 _gitwt_switch() {
-  local branch="$1"
-  if [[ -z "$branch" ]]; then
-    echo "Usage: gitwt switch <type/branch-name>" >&2
-    echo "Example: gitwt switch fix/checkin-timeout-issue-103" >&2
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args switch 1 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  set -- "${pos[@]}"
+  if [[ -z "${1:-}" ]]; then
+    _gitwt_usage_error switch "gitwt switch needs a branch."
     return 1
   fi
+  _gitwt_require_repo || return 1
 
-  local worktree_path
-  worktree_path="$(_gitwt_find_path "$branch")" || return 1
+  local t_path t_branch t_kind t_locked t_main
+  _gitwt_resolve_target switch "$1" || return 1
 
-  echo "Switching to worktree: $worktree_path"
-  cd "$worktree_path" || return 1
+  if [[ "$(pwd -P)" == "$(_gitwt_physical "$t_path")" ]]; then
+    echo "Already at $t_path"
+    return 0
+  fi
+  echo "Switching to worktree: $t_path"
+  cd "$t_path" || return 1
 }
 
 # Quotes a string for pasting into a shell command.
@@ -537,21 +913,16 @@ _gitwt_note_unlisted_ignored() {
 }
 
 _gitwt_remove() {
-  local branch="" delete_branch=0 force=0
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --branch) delete_branch=1 ; shift ;;
-      --force)  force=1 ; shift ;;
-      *)        branch="$1" ; shift ;;
-    esac
-  done
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args remove 1 --branch --force -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  set -- "${pos[@]}"
+  local branch="${1:-}" delete_branch="${opts[branch]:-0}" force="${opts[force]:-0}"
 
   if [[ -z "$branch" ]]; then
-    echo "Usage: gitwt remove <type/branch-name> [--branch] [--force]" >&2
-    echo "Example: gitwt remove fix/checkin-timeout-issue-103" >&2
+    _gitwt_usage_error remove "gitwt remove needs a branch or a worktree's path."
     return 1
   fi
+  _gitwt_require_repo || return 1
 
   local worktree_path
   worktree_path="$(_gitwt_find_path "$branch")" || return 1
@@ -646,23 +1017,16 @@ _gitwt_is_locked() {
 }
 
 _gitwt_move() {
-  local branch="" dest=""
-
-  while [[ $# -gt 0 ]]; do
-    if [[ -z "$branch" ]]; then branch="$1"
-    elif [[ -z "$dest" ]]; then dest="$1"
-    else
-      echo "Error: too many arguments. Usage: gitwt move <branch-name> [<new-path>]" >&2
-      return 1
-    fi
-    shift
-  done
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args move 2 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  set -- "${pos[@]}"
+  local branch="${1:-}" dest="${2:-}"
 
   if [[ -z "$branch" ]]; then
-    echo "Usage: gitwt move <branch-name> [<new-path>]" >&2
-    echo "Without <new-path>, moves it to where gitwt.path puts that branch, e.g. after 'git branch -m'." >&2
+    _gitwt_usage_error move "gitwt move needs a branch or a worktree's path."
     return 1
   fi
+  _gitwt_require_repo || return 1
 
   local worktree_path
   worktree_path="$(_gitwt_find_path "$branch")" || return 1
@@ -1111,16 +1475,16 @@ _gitwt_list_table() {
 }
 
 _gitwt_list() {
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args list 0 '-l|--long' '-s|--short' -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  if [[ -n "${opts[long]:-}" && -n "${opts[short]:-}" ]]; then
+    _gitwt_usage_error list "-l and -s can't be used together; pick one."
+    return 1
+  fi
+  # No _gitwt_require_repo: reading the worktrees says so itself, without another git command
   local mode=default
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      -s|--short) mode=short ; shift ;;
-      -l|--long)  mode=long ; shift ;;
-      *)
-        echo "Error: unknown option '$1'. Usage: gitwt list [-l|--long | -s|--short]" >&2
-        return 1 ;;
-    esac
-  done
+  [[ -n "${opts[short]:-}" ]] && mode=short
+  [[ -n "${opts[long]:-}" ]] && mode=long
   case "$mode" in
     short) _gitwt_list_short ;;
     long)  _gitwt_list_table 1 ;;
@@ -1129,6 +1493,15 @@ _gitwt_list() {
 }
 
 _gitwt_help() {
+  local -a pos; local -A opts; pos=()
+  _gitwt_parse_args help 1 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
+  if (( ${#pos[@]} > 0 )); then
+    set -- "${pos[@]}"
+    case "$1" in
+      new|switch|sw|remove|rm|move|mv|list|ls|version|help) _gitwt_usage "$1"; return 0 ;;
+      *) _gitwt_unknown_command "$1"; return 1 ;;
+    esac
+  fi
   cat <<'EOF'
 gitwt — a friendly wrapper around git worktree
 Full guide: https://ashikahmad.github.io/gitwt/docs/

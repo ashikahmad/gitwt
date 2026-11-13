@@ -108,6 +108,8 @@ There's no uninstaller yet. By hand:
 
 ## Commands
 
+Every command takes `-h` or `--help` for its usage, and `--` to end its flags. A typo in a flag, an extra argument or an unknown command fails before anything runs, and names the closest command when there's a clear one. The exact behaviour of every command, case by case, is in the [behaviour spec](https://github.com/ashikahmad/gitwt/blob/main/docs/behaviour.md).
+
 All commands work from the main repo or from any of its worktrees.
 
 ### `gitwt new`
@@ -152,6 +154,8 @@ gitwt switch <branch>      # alias: gitwt sw <branch>
 ```
 
 `cd`s into the worktree that has `<branch>` checked out. It looks the path up from git, so it finds any worktree, wherever it is and however it was created.
+
+It takes a branch, not a folder: to go to a folder, `cd` is shorter. When the branch has no worktree, or names a remote's branch, the error says which command to run instead, such as `gitwt new <branch>`. For a detached worktree, `gitwt list` shows a label such as `(detached:abc1234)`; `gitwt switch` with that label prints the `cd` command for it.
 
 ### `gitwt remove`
 

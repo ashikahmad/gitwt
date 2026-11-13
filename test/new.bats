@@ -39,7 +39,7 @@ teardown() { teardown_repo; }
 @test "new: --from as the last argument → usage error, no branch created" {
   run "$GITWT_RUNNER" new feat --from
   assert_failure
-  assert_output --partial "--from requires a base branch"
+  assert_output --partial "--from needs a value"
   assert_output --partial "Usage:"
   run git show-ref --verify --quiet refs/heads/feat
   assert_failure
@@ -48,19 +48,19 @@ teardown() { teardown_repo; }
 @test "new: --from alone → usage error" {
   run "$GITWT_RUNNER" new --from
   assert_failure
-  assert_output --partial "--from requires a base branch"
+  assert_output --partial "--from needs a value"
 }
 
 @test "new: --from followed by another flag → usage error" {
   run "$GITWT_RUNNER" new feat --from --fetch
   assert_failure
-  assert_output --partial "--from requires a base branch"
+  assert_output --partial "--from needs a value"
 }
 
 @test "new: --from= with an empty value → usage error, no branch created" {
   run "$GITWT_RUNNER" new feat --from=
   assert_failure
-  assert_output --partial "--from requires a base branch"
+  assert_output --partial "--from needs a value"
   run git show-ref --verify --quiet refs/heads/feat
   assert_failure
 }
