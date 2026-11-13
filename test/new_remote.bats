@@ -11,7 +11,6 @@ setup() {
 }
 teardown() { teardown_repo; }
 
-wt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 
 # Adds a commit to <branch> on <remote> (default origin) from another clone, so this repo
 # only learns about it when it fetches. A new branch starts from the remote's main.

@@ -260,7 +260,6 @@ include_and_new() {
 # MARK: - docs/behaviour.md, "gitwt remove"
 # -----------------------------------------------------------------------------
 
-wt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 
 commit_in() { echo "$2" > "$1/$2"; git -C "$1" add "$2"; git -C "$1" commit -qm "$2"; }
 

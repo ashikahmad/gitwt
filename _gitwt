@@ -111,10 +111,11 @@ _gitwt_complete_new() {
 
 # Completes the given local branches plus one "<remote>/" per remote. Once the word starts
 # with <remote>/, completes that remote's branches instead, one path part at a time, and
-# returns 0. With <only_new> 1, remote branches you already have locally are left out.
+# returns 0. With <only_new> 1, remote branches you already have locally (the caller's
+# `local_branches`) are left out.
 _gitwt_complete_branches_or_remote() {
   local only_new="$1"; shift
-  local -a remotes prefixes refs local_branches
+  local -a remotes prefixes refs
   local r remote=""
 
   remotes=("${(@f)$(git remote 2>/dev/null)}")
@@ -126,10 +127,7 @@ _gitwt_complete_branches_or_remote() {
   if [[ -n "$remote" ]]; then
     _gitwt_remote_branch_names "$remote" "${remotes[@]}"
     refs=("${reply[@]}")
-    if (( only_new )); then
-      local_branches=("${(@f)$(git for-each-ref --format='%(refname:lstrip=2)' refs/heads 2>/dev/null)}")
-      refs=("${(@)refs:|local_branches}")
-    fi
+    (( only_new )) && refs=("${(@)refs:|local_branches}")
     refs=("${(@)refs/#/$remote/}")
     (( ${#refs} )) && _multi_parts / refs
     return 0

@@ -304,7 +304,6 @@ registered_path() {
 # MARK: - docs/behaviour.md, "gitwt move"
 # -----------------------------------------------------------------------------
 
-mwt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 
 @test "MV-11: the main repo by path is refused" {
   run "$GITWT_RUNNER" move . "$TEST_WORK_DIR/elsewhere"
@@ -313,19 +312,19 @@ mwt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 }
 
 @test "TGT-2: a detached worktree by path, to a given path" {
-  git worktree add -q --detach "$(mwt det)" HEAD
-  run "$GITWT_RUNNER" move "$(mwt det)" "$TEST_WORK_DIR/det2"
+  git worktree add -q --detach "$(wt det)" HEAD
+  run "$GITWT_RUNNER" move "$(wt det)" "$TEST_WORK_DIR/det2"
   assert_success
   assert [ -d "$TEST_WORK_DIR/det2" ]
-  assert [ ! -d "$(mwt det)" ]
+  assert [ ! -d "$(wt det)" ]
 }
 
 @test "MV-12: a detached worktree with no path fails, naming the command with a path" {
-  git worktree add -q --detach "$(mwt det)" HEAD
-  run "$GITWT_RUNNER" move "$(mwt det)"
+  git worktree add -q --detach "$(wt det)" HEAD
+  run "$GITWT_RUNNER" move "$(wt det)"
   assert_failure 1
   assert_output --partial "no branch for gitwt.path to place"
-  assert_output --partial "gitwt move $(mwt det) <new path>"
+  assert_output --partial "gitwt move $(wt det) <new path>"
 }
 
 @test "MV-14 / TGT-6: a branch with no worktree names gitwt new" {
@@ -337,8 +336,8 @@ mwt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 }
 
 @test "MV-14 / TGT-10: a stale worktree names gitwt remove" {
-  git worktree add -q -b gone "$(mwt gone)" HEAD
-  mv "$(mwt gone)" "$TEST_WORK_DIR/gone-away"
+  git worktree add -q -b gone "$(wt gone)" HEAD
+  mv "$(wt gone)" "$TEST_WORK_DIR/gone-away"
   run "$GITWT_RUNNER" move gone
   assert_failure 1
   assert_output --partial "gitwt remove gone"

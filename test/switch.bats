@@ -6,7 +6,6 @@ load 'test_helper'
 setup() { setup_repo; }
 teardown() { teardown_repo; }
 
-wt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
 
 @test "SW-1 / TGT-1: a branch with a worktree: cd into it" {
   git worktree add -b feat "$(wt feat)" HEAD
