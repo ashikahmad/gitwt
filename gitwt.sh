@@ -12,9 +12,9 @@
 #   printing, to avoid subshells. GITWT_TEST_SHELL=zsh ./run_tests.sh runs the tests in zsh.
 #
 # Files: this one holds everything about git and worktrees, in these sections:
-#   entry point · repo and worktree records · where new worktrees go · naming a worktree
-#   · remotes and fetching · gitwt new (deciding, adding the worktree) · setting up new
-#   worktrees · gitwt switch · gitwt remove · gitwt move · gitwt list
+#   entry point · help and version · repo and worktree records · where new worktrees go
+#   · naming a worktree · remotes and fetching · gitwt new (deciding, adding the worktree)
+#   · setting up new worktrees · gitwt switch · gitwt remove · gitwt move · gitwt list
 # lib/ holds the generic pieces, each tested on its own (test/lib_*.bats): args.sh
 # (argument parsing, suggestions), text.sh (quoting, padding, tables) and paths.sh
 # (paths, folders, files). lib/help.txt is the text `gitwt help` prints.
@@ -64,6 +64,10 @@ gitwt() {
     *)                    _gitwt_unknown_command "$cmd" ;;
   esac
 }
+
+# -----------------------------------------------------------------------------
+# MARK: - help and version
+# -----------------------------------------------------------------------------
 
 # Prints from lib/help.txt (see the comment at its top). <mode> is one of:
 #   summary            what `gitwt help` prints: intro, one line per command, footer
