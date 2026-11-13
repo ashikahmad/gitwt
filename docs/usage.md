@@ -195,10 +195,10 @@ To remove it anyway and lose them: gitwt remove feature/x --force
 ### `gitwt move`
 
 ```text
-gitwt move <branch> [<new-path>]      # alias: gitwt mv
+gitwt move <branch or path> [<new-path>]      # alias: gitwt mv
 ```
 
-Moves the worktree that has `<branch>` checked out to another folder.
+Moves the worktree that has `<branch>` checked out, or the one whose top folder is `<path>`, to another folder. A detached worktree is named by its path, and needs a `<new-path>`, since there's no branch for `gitwt.path` to place. `<new-path>` never renames the branch.
 
 ```bash
 git branch -m feature/old feature/new

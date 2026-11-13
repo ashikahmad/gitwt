@@ -177,35 +177,6 @@ _gitwt_explain_existing_path() {
   echo "Tip: move it out of the way, or run 'gitwt list' to see all registered worktrees." >&2
 }
 
-# Used by `switch` and `remove` — looks up the actual registered path by branch name
-_gitwt_find_path() {
-  local branch="$1"
-
-  local found
-  found="$(git worktree list --porcelain | awk -v target="$branch" '
-    /^worktree / { path = substr($0, 10) }
-    /^branch /   { branch = substr($0, 8); sub(/^refs\/heads\//, "", branch) }
-    /^$/          {
-      if (branch == target) { print path; exit }
-      path = ""; branch = ""
-    }
-  ')"
-
-  if [[ -z "$found" ]]; then
-    echo "Error: no worktree found for branch '$branch'." >&2
-    echo "Tip: run 'gitwt list' to see all registered worktrees." >&2
-    return 1
-  fi
-
-  if [[ ! -d "$found" ]]; then
-    echo "Error: worktree path no longer exists: $found" >&2
-    echo "Tip: run 'git worktree prune' to clean up stale entries." >&2
-    return 1
-  fi
-
-  printf '%s\n' "$found"
-}
-
 # Prints the files in <dir> that a .worktreeinclude lists and git ignores, NUL-separated.
 # The list is <dir>/.worktreeinclude, or <include-file> when given.
 _gitwt_included_files() {
@@ -1117,20 +1088,26 @@ _gitwt_move() {
   fi
   _gitwt_require_repo || return 1
 
-  local worktree_path
-  worktree_path="$(_gitwt_find_path "$branch")" || return 1
-
-  local main_root wt_physical main_physical
-  main_root="$(_gitwt_main_repo_root)"
-  wt_physical="$(cd "$worktree_path" 2>/dev/null && pwd -P)"
-  main_physical="$(cd "$main_root" 2>/dev/null && pwd -P)"
-  if [[ -z "$wt_physical" || -z "$main_physical" ]]; then
-    echo "Error: could not open the worktree at: $worktree_path" >&2
+  local t_path t_branch t_kind t_locked t_main
+  _gitwt_resolve_target move "$branch" || return 1
+  if (( t_main )); then
+    echo "Error: that's the main repo, which can't be moved." >&2
     return 1
   fi
+  if [[ -z "$t_branch" && -z "$dest" ]]; then
+    echo "Error: that worktree has a detached HEAD, so there's no branch for gitwt.path to place." >&2
+    echo "To move it: gitwt move $(_gitwt_shq "$t_path") <new path>" >&2
+    return 1
+  fi
+  # Messages name the branch, or the folder of a detached worktree
+  branch="${t_branch:-$t_path}"
+  local worktree_path="$t_path"
 
-  if [[ "$wt_physical" == "$main_physical" ]]; then
-    echo "Error: '$branch' is checked out in the main repo, which can't be moved with gitwt." >&2
+  local main_root wt_physical
+  main_root="$(_gitwt_main_repo_root)"
+  wt_physical="$(_gitwt_physical "$worktree_path")"
+  if [[ -z "$wt_physical" ]]; then
+    echo "Error: could not open the worktree at: $worktree_path" >&2
     return 1
   fi
 

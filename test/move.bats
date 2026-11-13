@@ -112,7 +112,7 @@ registered_path() {
 @test "move: the main repo is refused" {
   run "$GITWT_RUNNER" move main "$TEST_WORK_DIR/x"
   assert_failure 1
-  assert_output --partial "checked out in the main repo"
+  assert_output --partial "the main repo, which can't be moved"
   assert [ ! -e "$TEST_WORK_DIR/x" ]
 }
 
@@ -194,7 +194,7 @@ registered_path() {
 
   run "$GITWT_RUNNER" move nope "$TEST_WORK_DIR/x"
   assert_failure 1
-  assert_output --partial "no worktree found"
+  assert_output --partial "no branch or worktree named"
 }
 
 @test "move: another drive is refused before trying" {
@@ -298,4 +298,46 @@ registered_path() {
   assert_failure 1
   assert_output --partial "afile is a file"
   refute_output --partial "Moving"
+}
+
+# --- docs/behaviour.md, "gitwt move" ---------------------------------------------
+
+mwt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
+
+@test "MV-11: the main repo by path is refused" {
+  run "$GITWT_RUNNER" move . "$TEST_WORK_DIR/elsewhere"
+  assert_failure 1
+  assert_output --partial "the main repo, which can't be moved"
+}
+
+@test "TGT-2: a detached worktree by path, to a given path" {
+  git worktree add -q --detach "$(mwt det)" HEAD
+  run "$GITWT_RUNNER" move "$(mwt det)" "$TEST_WORK_DIR/det2"
+  assert_success
+  assert [ -d "$TEST_WORK_DIR/det2" ]
+  assert [ ! -d "$(mwt det)" ]
+}
+
+@test "MV-12: a detached worktree with no path fails, naming the command with a path" {
+  git worktree add -q --detach "$(mwt det)" HEAD
+  run "$GITWT_RUNNER" move "$(mwt det)"
+  assert_failure 1
+  assert_output --partial "no branch for gitwt.path to place"
+  assert_output --partial "gitwt move $(mwt det) <new path>"
+}
+
+@test "MV-14 / TGT-6: a branch with no worktree names gitwt new" {
+  git branch lone
+  run "$GITWT_RUNNER" move lone
+  assert_failure 1
+  assert_output --partial "'lone' has no worktree"
+  assert_output --partial "gitwt new lone"
+}
+
+@test "MV-14 / TGT-10: a stale worktree names gitwt remove" {
+  git worktree add -q -b gone "$(mwt gone)" HEAD
+  mv "$(mwt gone)" "$TEST_WORK_DIR/gone-away"
+  run "$GITWT_RUNNER" move gone
+  assert_failure 1
+  assert_output --partial "gitwt remove gone"
 }
