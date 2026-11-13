@@ -227,7 +227,9 @@ registered_path() {
   assert_equal "$(registered_path feat)" "$W/feat"
 }
 
-# ── review fixes ───────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - review fixes
+# -----------------------------------------------------------------------------
 
 @test "move: a failed mkdir removes the folders it already made" {
   git worktree add -q -b feat "$W/feat" HEAD

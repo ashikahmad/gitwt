@@ -211,7 +211,9 @@ install_from_clone() {
   assert_output "gitwt $v"
 }
 
-# ── review findings on PR #10 ──────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - review findings on PR #10
+# -----------------------------------------------------------------------------
 
 @test "install: a zsh user with only a .bashrc gets zsh wired up too" {
   : > "$HOME/.bashrc"
@@ -421,7 +423,9 @@ _recognises() {
   assert_failure
 }
 
-# ── second review of PR #10 ────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - second review of PR #10
+# -----------------------------------------------------------------------------
 
 @test "install: completion still registers when the gitwt lines come before compinit" {
   command -v zsh >/dev/null || skip "zsh not installed"

@@ -62,7 +62,9 @@ teardown() { teardown_repo; }
   assert_output --partial "__PWD__:$TEST_REPO"
 }
 
-# ── protecting ignored files (TASK-001) ────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - protecting ignored files (TASK-001)
+# -----------------------------------------------------------------------------
 
 WT_FEAT() { echo "$TEST_WORK_DIR/worktrees/myrepo/feat"; }
 

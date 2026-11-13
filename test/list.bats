@@ -54,7 +54,9 @@ teardown() { teardown_repo; }
   assert_output --partial "✓ clean"
 }
 
-# ── ls -s / --short ────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - ls -s / --short
+# -----------------------------------------------------------------------------
 
 @test "list -s: branch and path only, no header or status columns" {
   git worktree add -q -b feat "$TEST_WORK_DIR/worktrees/myrepo/feat" HEAD
@@ -127,7 +129,9 @@ teardown() { teardown_repo; }
   assert_output --partial "unknown option '--bogus'"
 }
 
-# ── full table ─────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - full table
+# -----------------------------------------------------------------------------
 
 # Prints the character position where PATH starts on each table row (header and data),
 # counted in characters by bash, since some awks count bytes.
@@ -342,7 +346,9 @@ WRAP
   refute_output --partial "BRANCH"
 }
 
-# ── second review ──────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - second review
+# -----------------------------------------------------------------------------
 
 # Gives <branch> an upstream on a local bare remote, and puts it <n> commits ahead.
 with_upstream_ahead() {
