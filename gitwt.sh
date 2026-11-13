@@ -355,7 +355,8 @@ _gitwt_explain_existing_path() {
       echo "Tip: rename one of the branches, or keep slashes in folder names by using {branch} in gitwt.path." >&2
     else
       echo "It's a worktree with a detached HEAD, and '$branch' maps to the same folder." >&2
-      echo "Tip: remove it with 'git worktree remove $worktree_path', or rename '$branch'." >&2
+      echo "Tip: remove it with: gitwt remove $(_gitwt_shq "$worktree_path")" >&2
+      echo "Or rename '$branch'." >&2
     fi
     return 0
   fi
@@ -374,17 +375,27 @@ _gitwt_explain_existing_path() {
   echo "Tip: move it out of the way, or run 'gitwt list' to see all registered worktrees." >&2
 }
 
-# A worktree inside the main repo shows up there as untracked unless it's ignored
+# A worktree inside the main repo or another worktree shows up there as untracked unless it's
+# ignored (MV-7). Notes the deepest one that contains <worktree path>.
 _gitwt_note_if_untracked_in_repo() {
-  local worktree_path="$1"
+  local worktree_path="$1" main_root="" top="" rel entry f_label f_path f_kind f_head f_locked f_branch
+  local -a rows
+  rows=()
+  _gitwt_read_worktrees
+  for entry in "${rows[@]}"; do
+    _gitwt_row_fields "$entry"
+    [[ "$f_kind" == stale || "$f_kind" == bare ]] && continue
+    if [[ "$worktree_path" == "$f_path/"* ]] && (( ${#f_path} > ${#top} )); then top="$f_path"; fi
+  done
+  [[ -n "$top" ]] || return 0
+  git -C "$top" check-ignore -q "$worktree_path" && return 0
 
-  local main_root
-  main_root="$(_gitwt_main_repo_root)"
-  [[ "$worktree_path" == "$main_root/"* ]] || return 0
-  git -C "$main_root" check-ignore -q "$worktree_path" && return 0
-
-  local rel="${worktree_path#"$main_root/"}"
-  echo "Note: $rel is inside the main repo and not ignored, so it shows as untracked there." >&2
+  rel="${worktree_path#"$top/"}"
+  if [[ "$top" == "$main_root" ]]; then
+    echo "Note: $rel is inside the main repo and not ignored, so it shows as untracked there." >&2
+  else
+    echo "Note: it's inside the worktree at $top and not ignored, so $rel shows as untracked there." >&2
+  fi
   echo "To hide it on this machine, run in the main repo: echo '${rel%%/*}/' >> .git/info/exclude" >&2
 }
 
@@ -394,8 +405,9 @@ _gitwt_note_if_untracked_in_repo() {
 
 # Finds the worktree <target> names, for <command> (switch, remove or move). On success sets
 # the caller's t_path, t_branch (empty when detached), t_kind (branch, detached or stale),
-# t_locked (`locked` or empty), t_main (1 for the main repo) and t_root (the main repo's
-# path). A stale worktree is only returned to `remove`. On failure prints why and what to
+# t_locked (`locked` or empty), t_main (1 for the main repo), t_root (the main repo's path)
+# and t_nested (another worktree inside this one's folder, or empty; RM-17, MV-15). A stale
+# worktree is only returned to `remove`. On failure prints why and what to
 # run instead, and returns 1.
 _gitwt_resolve_target() {
   local cmd="$1" target="$2"
@@ -433,8 +445,14 @@ _gitwt_resolve_target() {
   fi
 
   _gitwt_row_fields "$found"
-  t_path="$f_path" t_kind="$f_kind" t_locked="$f_locked" t_branch="$f_branch"
+  t_path="$f_path" t_kind="$f_kind" t_locked="$f_locked" t_branch="$f_branch" t_nested=""
   [[ "$f_path" == "$main_root" ]] && t_main=1
+  if [[ "$t_kind" != stale ]] && (( ! t_main )); then
+    for entry in "${rows[@]}"; do
+      _gitwt_row_fields "$entry"
+      if [[ "$f_kind" != stale && "$f_path" == "$t_path/"* ]]; then t_nested="$f_path"; break; fi
+    done
+  fi
 
   if [[ "$t_kind" == stale && "$cmd" != remove ]]; then
     echo "Error: the worktree's folder is gone: $t_path" >&2
@@ -1335,7 +1353,7 @@ _gitwt_switch() {
   fi
   _gitwt_require_repo || return 1
 
-  local t_path t_branch t_kind t_locked t_main t_root
+  local t_path t_branch t_kind t_locked t_main t_root t_nested=""
   _gitwt_resolve_target switch "$1" || return 1
 
   if [[ "$PWD" -ef "$t_path" ]]; then
@@ -1362,9 +1380,13 @@ _gitwt_remove() {
   fi
   _gitwt_require_repo || return 1
 
-  local main_root q lost=0 lost_vs="" t_path t_branch t_kind t_locked t_main t_root
+  local main_root q lost=0 lost_vs="" t_path t_branch t_kind t_locked t_main t_root t_nested=""
   q="$(_gitwt_shq "$target")"
   _gitwt_remove_target "$target" "$delete_branch" || return 1
+  if [[ -n "$t_nested" ]]; then
+    _gitwt_explain_nested remove "$t_nested"
+    return 1
+  fi
 
   # Checked before anything is removed (RM-10)
   if (( delete_branch )); then
@@ -1526,6 +1548,21 @@ _gitwt_explain_lost() {
   echo "To keep the branch: gitwt remove $q" >&2
 }
 
+# _gitwt_explain_nested <command> <nested path>
+# Explains RM-17 and MV-15: another worktree is inside the one being removed or moved, and
+# would be deleted or left behind as a stale record. --force doesn't override it.
+_gitwt_explain_nested() {
+  local q
+  q="$(_gitwt_shq "$2")"
+  if [[ "$1" == remove ]]; then
+    echo "Error: another worktree is inside this one, and would be deleted with it: $2" >&2
+  else
+    echo "Error: another worktree is inside this one, and git would lose track of it: $2" >&2
+  fi
+  echo "Move it out first: gitwt move $q <new path>" >&2
+  echo "Or remove it: gitwt remove $q" >&2
+}
+
 # Fails with <why>, naming the unlock command for the worktree at <path> (RM-6, RM-13).
 _gitwt_explain_locked() {
   echo "Error: $1: $2" >&2
@@ -1574,7 +1611,7 @@ _gitwt_check_listed_files() {
       fi
     done
   fi
-  echo "To remove it anyway and lose them: gitwt remove $branch --force" >&2
+  echo "To remove it anyway and lose them: gitwt remove $(_gitwt_shq "$branch") --force" >&2
   return 1
 }
 
@@ -1620,7 +1657,7 @@ _gitwt_move() {
   fi
   _gitwt_require_repo || return 1
 
-  local t_path t_branch t_kind t_locked t_main t_root
+  local t_path t_branch t_kind t_locked t_main t_root t_nested=""
   _gitwt_resolve_target move "$target" || return 1
   if (( t_main )); then
     echo "Error: that's the main repo, which can't be moved." >&2
@@ -1643,6 +1680,10 @@ _gitwt_move() {
   _gitwt_move_destination "$dest" "$t_branch" "$label" "$worktree_path" "$wt_physical" || rc=$?
   (( rc == 2 )) && return 0
   (( rc == 0 )) || return 1
+  if [[ -n "$t_nested" ]]; then
+    _gitwt_explain_nested move "$t_nested"
+    return 1
+  fi
   _gitwt_move_check "$dest" "$auto" "$t_branch" "$t_locked" "$label" "$worktree_path" "$wt_physical" || return 1
 
   local made_top inside_rest inside=0
@@ -1729,7 +1770,8 @@ _gitwt_move_check() {
 
   if [[ -n "$t_locked" ]]; then
     echo "Error: '$label' is locked, so git won't move it." >&2
-    echo "Tip: if the lock is no longer needed, run 'git worktree unlock $worktree_path', then move it again." >&2
+    echo "If the lock is no longer needed: git worktree unlock $(_gitwt_shq "$worktree_path")" >&2
+    echo "Then move it again." >&2
     return 1
   fi
 

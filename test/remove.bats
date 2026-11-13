@@ -465,3 +465,25 @@ commit_in() { echo "$2" > "$1/$2"; git -C "$1" add "$2"; git -C "$1" commit -qm 
   assert_output --partial "only on a remote"
   refute_output --partial "gitwt new"
 }
+
+@test "RM-17: another worktree inside this one is never deleted with it, even with --force" {
+  echo nest/ > .gitignore; git add .gitignore; git commit -qm ignore
+  git worktree add -q -b a "$(wt a)" HEAD
+  git worktree add -q -b b "$(wt a)/nest/b" HEAD
+  echo work > "$(wt a)/nest/b/work.txt"
+  run "$GITWT_RUNNER" remove a --force
+  assert_failure 1
+  assert_output --partial "another worktree is inside this one, and would be deleted with it: $(wt a)/nest/b"
+  assert_output --partial "gitwt move $(wt a)/nest/b <new path>"
+  assert [ -f "$(wt a)/nest/b/work.txt" ]
+}
+
+@test "protect: the --force hint quotes a path with spaces" {
+  include_and_new ".env"
+  git worktree add -q --detach "$TEST_WORK_DIR/my wt" HEAD
+  echo E > "$TEST_WORK_DIR/my wt/.env"
+  run "$GITWT_RUNNER" remove "$TEST_WORK_DIR/my wt"
+  assert_failure 1
+  assert_output --partial "gitwt remove '$TEST_WORK_DIR/my wt' --force"
+}
+

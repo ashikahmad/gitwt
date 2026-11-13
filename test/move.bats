@@ -342,3 +342,32 @@ registered_path() {
   assert_failure 1
   assert_output --partial "gitwt remove gone"
 }
+
+@test "MV-15: a worktree with another one inside it is refused" {
+  echo nest/ > .gitignore; git add .gitignore; git commit -qm ignore
+  git worktree add -q -b a "$W/a" HEAD
+  git worktree add -q -b b "$W/a/nest/b" HEAD
+  run "$GITWT_RUNNER" move a "$TEST_WORK_DIR/a2"
+  assert_failure 1
+  assert_output --partial "another worktree is inside this one, and git would lose track of it: $W/a/nest/b"
+  assert [ -d "$W/a/nest/b" ]
+  assert_equal "$(registered_path b)" "$W/a/nest/b"
+}
+
+@test "MV-7: inside another worktree and not ignored there → note" {
+  git worktree add -q -b a "$W/a" HEAD
+  git worktree add -q -b b "$W/b" HEAD
+  run "$GITWT_RUNNER" move b "$W/a/sub/"
+  assert_success
+  assert_output --partial "inside the worktree at $W/a and not ignored, so sub/b shows as untracked there"
+  assert_output --partial "echo 'sub/' >> .git/info/exclude"
+}
+
+@test "move: the unlock tip quotes a path with spaces" {
+  git worktree add -q -b lk "$TEST_WORK_DIR/lk wt" HEAD
+  git worktree lock "$TEST_WORK_DIR/lk wt"
+  run "$GITWT_RUNNER" move lk "$TEST_WORK_DIR/x"
+  assert_failure 1
+  assert_output --partial "git worktree unlock '$TEST_WORK_DIR/lk wt'"
+}
+

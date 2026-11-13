@@ -272,6 +272,7 @@ Removes that worktree. `rm` is an alias. If you're inside it, you end up in the 
 | RM-14 | `--branch`, and git can't delete the branch after the worktree was removed (for example a ref lock) | Exit 1: `Error: worktree removed, but 'x' was kept: <git's reason>` | ✎ |
 | RM-16 | `--branch`, and the branch has no worktree | Delete the branch by the same rules: RM-9 when nothing would be lost, RM-10 or RM-10a otherwise. So `remove x --branch` always ends with `x` gone, or fails | ✎ |
 | RM-15 | Anything else | As [`<target>`](#naming-a-worktree-target) says | ✎ |
+| RM-17 | Another worktree is inside this one's folder (in an ignored folder, say) | Fail, even with `--force`, naming that worktree and how to move or remove it first. It's never deleted along with this one | ✚ |
 
 ---
 
@@ -301,6 +302,7 @@ Moves that worktree, with everything in it, as it is.
 | MV-12 | A detached worktree, no `<path>` | Fail: there's no branch for `gitwt.path` to place. Name `gitwt move <its path> <new path>` | ✚ |
 | MV-13 | A failed move | Parent folders it created are removed again | ✓ |
 | MV-14 | Anything else | As [`<target>`](#naming-a-worktree-target) says | ✎ |
+| MV-15 | Another worktree is inside this one's folder | Fail, naming that worktree and how to move or remove it first: git would move its files but keep its record at the old path | ✚ |
 
 ---
 
