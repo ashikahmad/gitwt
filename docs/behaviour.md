@@ -264,6 +264,7 @@ Removes that worktree. `rm` is an alias. If you're inside it, you end up in the 
 | RM-9 | `--branch`, nothing would be lost | Remove the worktree, then delete the branch | ✎ |
 | RM-10 | `--branch` without `--force`, the branch has commits that would be lost | Fail before removing anything: `'x' has N commits not in '<upstream or main repo's branch>'`. Name `gitwt remove x --branch --force` to delete them, or `gitwt remove x` to keep the branch | ✎ |
 | RM-10a | `--branch --force`, the branch has commits that would be lost | Remove the worktree and delete the branch. Say how many commits went, and the command to get the branch back: `git branch x <sha>` | ✎ |
+| RM-10b | `--branch`, and what the branch is compared with can't be counted (the main repo's branch has no commits yet) | Fail as RM-10: gitwt can't tell, so it doesn't assume nothing would be lost. With `--force`, RM-10a, saying the commits weren't checked | ✚ |
 | RM-11 | `--branch`, detached worktree (named by path) | Fail before removing anything: there's no branch to delete. Name `gitwt remove <path>` | ✚ |
 | RM-12 | A stale worktree (folder gone) | Remove git's record of that worktree only, not other stale ones. With `--branch`, as RM-9 to RM-10a | ✎ |
 | RM-13 | A stale worktree that's locked (often a drive that isn't plugged in) | As RM-6 | ✎ |

@@ -371,6 +371,25 @@ commit_in() { echo "$2" > "$1/$2"; git -C "$1" add "$2"; git -C "$1" commit -qm 
   assert_failure
 }
 
+@test "RM-10b: --branch when the main repo's branch has no commits yet refuses; --force deletes" {
+  git worktree add -q -b feat "$(wt feat)" HEAD
+  commit_in "$(wt feat)" a.txt
+  local sha
+  sha="$(git rev-parse --short feat)"
+  git switch -q --orphan fresh
+  run "$GITWT_RUNNER" remove feat --branch
+  assert_failure 1
+  assert_output --partial "can't tell whether deleting 'feat' would lose commits"
+  assert_output --partial "gitwt remove feat --branch --force"
+  assert [ -d "$(wt feat)" ]
+  run git show-ref --verify --quiet refs/heads/feat
+  assert_success
+  run "$GITWT_RUNNER" remove feat --branch --force
+  assert_success
+  assert_output --partial "without checking its commits against 'fresh'"
+  assert_output --partial "git branch feat $sha"
+}
+
 @test "RM-11: --branch on a detached worktree fails before removing anything" {
   git worktree add -q --detach "$(wt det)" HEAD
   run "$GITWT_RUNNER" remove "$(wt det)" --branch

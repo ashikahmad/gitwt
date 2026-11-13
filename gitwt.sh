@@ -1342,7 +1342,7 @@ _gitwt_remove() {
   # Checked before anything is removed (RM-10)
   if (( delete_branch )); then
     _gitwt_count_lost "$t_branch" "$main_root"
-    if (( lost > 0 && ! force )); then
+    if (( lost != 0 && ! force )); then
       _gitwt_explain_lost "$t_branch" "$lost" "$lost_vs" "$q"
       return 1
     fi
@@ -1442,6 +1442,8 @@ _gitwt_remove_check_files() {
 # For `remove --branch`: sets the caller's `lost` to the number of <branch>'s commits that
 # aren't in its upstream, or, with no upstream or a gone one, in the main repo's current branch
 # (its HEAD commit when detached), and `lost_vs` to the name of what it was compared with.
+# When that can't be counted (the main repo's branch has no commits yet), sets `lost` to -1 and
+# returns 1, so the caller refuses rather than assume nothing would be lost.
 _gitwt_count_lost() {
   local branch="$1" main_root="$2" up_ref up_remote compare
   if _gitwt_remote_upstream "$branch" && git show-ref --verify --quiet "$up_ref"; then
@@ -1449,10 +1451,14 @@ _gitwt_count_lost() {
   elif compare="$(git -C "$main_root" symbolic-ref -q HEAD 2>/dev/null)"; then
     lost_vs="${compare#refs/heads/}"
   else
-    compare="$(git -C "$main_root" rev-parse HEAD)"
+    compare="$(git -C "$main_root" rev-parse -q --verify HEAD 2>/dev/null)"
     lost_vs="the main repo's HEAD (${compare:0:7})"
   fi
-  lost="$(git rev-list --count "$compare..refs/heads/$branch" 2>/dev/null)" || lost=0
+  if [[ -n "$compare" ]] && lost="$(git rev-list --count "$compare..refs/heads/$branch" 2>/dev/null)"; then
+    return 0
+  fi
+  lost=-1
+  return 1
 }
 
 # Deletes local <branch> after its worktree is gone (or when it had none). <lost> and <lost_vs>
@@ -1472,15 +1478,23 @@ _gitwt_delete_branch() {
   if (( lost > 0 )); then
     echo "Branch '$branch' deleted, with $lost commit(s) not in '$lost_vs'."
     echo "To get it back: git branch $(_gitwt_shq "$branch") $sha"
+  elif (( lost < 0 )); then
+    echo "Branch '$branch' deleted, without checking its commits against '$lost_vs'."
+    echo "To get it back: git branch $(_gitwt_shq "$branch") $sha"
   else
     echo "Branch '$branch' deleted."
   fi
 }
 
-# Explains RM-10: deleting <branch> would lose <lost> commits not in <lost_vs>.
+# Explains RM-10: deleting <branch> would lose <lost> commits not in <lost_vs>. A <lost> of -1
+# means they couldn't be counted, so gitwt can't tell.
 _gitwt_explain_lost() {
   local branch="$1" lost="$2" lost_vs="$3" q="$4"
-  echo "Error: '$branch' has $lost commit(s) not in '$lost_vs', which deleting it would lose." >&2
+  if (( lost < 0 )); then
+    echo "Error: can't tell whether deleting '$branch' would lose commits: '$lost_vs' has no commits yet to compare with." >&2
+  else
+    echo "Error: '$branch' has $lost commit(s) not in '$lost_vs', which deleting it would lose." >&2
+  fi
   echo "To delete it anyway: gitwt remove $q --branch --force" >&2
   echo "To keep the branch: gitwt remove $q" >&2
 }
