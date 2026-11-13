@@ -912,39 +912,123 @@ _gitwt_note_unlisted_ignored() {
   return 0
 }
 
+# For `remove --branch`: sets the caller's `lost` to the number of <branch>'s commits that
+# aren't in its upstream, or, with no upstream or a gone one, in the main repo's current branch
+# (its HEAD commit when detached), and `lost_vs` to the name of what it was compared with.
+_gitwt_count_lost() {
+  local branch="$1" main_root="$2" upstream compare
+  upstream="$(git for-each-ref --format='%(upstream)' "refs/heads/$branch" 2>/dev/null)"
+  if [[ "$upstream" == refs/remotes/* ]] && git show-ref --verify --quiet "$upstream"; then
+    compare="$upstream" lost_vs="${upstream#refs/remotes/}"
+  elif compare="$(git -C "$main_root" symbolic-ref -q HEAD 2>/dev/null)"; then
+    lost_vs="${compare#refs/heads/}"
+  else
+    compare="$(git -C "$main_root" rev-parse HEAD)"
+    lost_vs="the main repo's HEAD (${compare:0:7})"
+  fi
+  lost="$(git rev-list --count "$compare..refs/heads/$branch" 2>/dev/null)" || lost=0
+}
+
+# Deletes local <branch> after its worktree is gone (or when it had none). <lost> and <lost_vs>
+# come from _gitwt_count_lost; the caller has already refused if commits would be lost without
+# --force. Returns 1 if git couldn't delete it.
+_gitwt_delete_branch() {
+  local branch="$1" lost="$2" lost_vs="$3" had_worktree="$4" sha out
+  sha="$(git rev-parse --short "refs/heads/$branch")"
+  if ! out="$(git branch -D "$branch" 2>&1)"; then
+    if (( had_worktree )); then
+      echo "Error: worktree removed, but '$branch' was kept: ${out#error: }" >&2
+    else
+      echo "Error: couldn't delete '$branch': ${out#error: }" >&2
+    fi
+    return 1
+  fi
+  if (( lost > 0 )); then
+    echo "Branch '$branch' deleted, with $lost commit(s) not in '$lost_vs'."
+    echo "To get it back: git branch $(_gitwt_shq "$branch") $sha"
+  else
+    echo "Branch '$branch' deleted."
+  fi
+}
+
 _gitwt_remove() {
   local -a pos; local -A opts; pos=()
   _gitwt_parse_args remove 1 --branch --force -- "$@" || return $(( $? == 2 ? 0 : 1 ))
   set -- "${pos[@]}"
-  local branch="${1:-}" delete_branch="${opts[branch]:-0}" force="${opts[force]:-0}"
+  local target="${1:-}" delete_branch="${opts[branch]:-0}" force="${opts[force]:-0}"
 
-  if [[ -z "$branch" ]]; then
+  if [[ -z "$target" ]]; then
     _gitwt_usage_error remove "gitwt remove needs a branch or a worktree's path."
     return 1
   fi
   _gitwt_require_repo || return 1
 
-  local worktree_path
-  worktree_path="$(_gitwt_find_path "$branch")" || return 1
-
-  local main_root wt_physical main_physical
+  local main_root q lost=0 lost_vs=""
   main_root="$(_gitwt_main_repo_root)"
-  wt_physical="$(cd "$worktree_path" && pwd -P)"
-  main_physical="$(cd "$main_root" && pwd -P)"
+  q="$(_gitwt_shq "$target")"
 
-  if [[ "$wt_physical" == "$main_physical" ]]; then
-    echo "Error: '$branch' is checked out in the main repo, which isn't a removable worktree." >&2
-    return 1
-  fi
-
-  if (( ! force )); then
-    if [[ -n "$(git -C "$worktree_path" status --porcelain 2>/dev/null)" ]]; then
-      echo "Error: '$branch' has uncommitted changes or untracked files. Commit or stash them first." >&2
-      echo "To remove it anyway: gitwt remove $branch --force (this permanently discards them)." >&2
+  # RM-16: --branch on a branch with no worktree deletes it by the same rules
+  if (( delete_branch )) && ! _gitwt_is_path "$target" \
+      && git show-ref --verify --quiet "refs/heads/$target" \
+      && [[ -z "$(git worktree list --porcelain | GITWT_TARGET="refs/heads/$target" awk '$0 == "branch " ENVIRON["GITWT_TARGET"]')" ]]; then
+    _gitwt_count_lost "$target" "$main_root"
+    if (( lost > 0 && ! force )); then
+      _gitwt_explain_lost "$target" "$lost" "$lost_vs" "$q"
       return 1
     fi
-    _gitwt_check_listed_files "$worktree_path" "$main_root" "$branch" || return 1
-    _gitwt_note_unlisted_ignored "$worktree_path" "$main_root"
+    _gitwt_delete_branch "$target" "$lost" "$lost_vs" 0
+    return
+  fi
+
+  local t_path t_branch t_kind t_locked t_main
+  _gitwt_resolve_target remove "$target" || return 1
+
+  if (( t_main )); then
+    echo "Error: that's the main repo, which can't be removed." >&2
+    return 1
+  fi
+  if (( delete_branch )) && [[ -z "$t_branch" ]]; then
+    echo "Error: that worktree has a detached HEAD, so there's no branch to delete." >&2
+    echo "To remove the worktree: gitwt remove $(_gitwt_shq "$t_path")" >&2
+    return 1
+  fi
+  if [[ -n "$t_locked" ]]; then
+    echo "Error: that worktree is locked, so gitwt won't remove it: $t_path" >&2
+    echo "If the lock is no longer needed: git worktree unlock $(_gitwt_shq "$t_path")" >&2
+    return 1
+  fi
+  if (( delete_branch )); then
+    _gitwt_count_lost "$t_branch" "$main_root"
+    if (( lost > 0 && ! force )); then
+      _gitwt_explain_lost "$t_branch" "$lost" "$lost_vs" "$q"
+      return 1
+    fi
+  fi
+
+  # RM-12: a stale worktree's folder is already gone; drop just its record
+  if [[ "$t_kind" == stale ]]; then
+    git worktree remove "$t_path" || return 1
+    echo "Removed the record of a worktree whose folder was gone: $t_path"
+    (( delete_branch )) && { _gitwt_delete_branch "$t_branch" "$lost" "$lost_vs" 1 || return 1; }
+    return 0
+  fi
+
+  local wt_physical
+  wt_physical="$(_gitwt_physical "$t_path")"
+
+  if (( ! force )); then
+    if [[ -n "$(git -C "$t_path" status --porcelain 2>/dev/null)" ]]; then
+      echo "Error: that worktree has uncommitted changes or untracked files. Commit or stash them first." >&2
+      echo "To remove it anyway: gitwt remove $q --force (this permanently discards them)." >&2
+      return 1
+    fi
+    if [[ -n "$(git -C "$t_path" submodule status 2>/dev/null | grep -v '^-')" ]]; then
+      echo "Error: that worktree has initialised submodules, which would be deleted with it." >&2
+      echo "To remove it anyway: gitwt remove $q --force" >&2
+      return 1
+    fi
+    _gitwt_check_listed_files "$t_path" "$main_root" "$target" || return 1
+    _gitwt_note_unlisted_ignored "$t_path" "$main_root"
   fi
 
   # Leave the worktree only now that removal goes ahead. Compare physical paths and whole
@@ -957,27 +1041,32 @@ _gitwt_remove() {
     cd "$main_root" || return 1
   fi
 
-  echo "Removing worktree: $worktree_path"
+  echo "Removing worktree: $t_path"
   local removed=0
   if (( force )); then
-    git worktree remove --force "$worktree_path" && removed=1
+    git worktree remove --force "$t_path" && removed=1
   else
-    git worktree remove "$worktree_path" && removed=1
+    git worktree remove "$t_path" && removed=1
   fi
   if (( ! removed )); then
-    # git explains why above (for example, a locked worktree); go back to where you were
+    # git explains why above; go back to where you were
     (( inside )) && [[ -d "$prev_dir" ]] && cd "$prev_dir"
     return 1
   fi
   echo "Worktree removed."
 
   if (( delete_branch )); then
-    if git branch -d "$branch"; then
-      echo "Branch '$branch' deleted."
-    else
-      echo "Tip: branch has unmerged commits — use 'git branch -D $branch' to force delete." >&2
-    fi
+    _gitwt_delete_branch "$t_branch" "$lost" "$lost_vs" 1 || return 1
   fi
+  return 0
+}
+
+# Explains RM-10: deleting <branch> would lose <lost> commits not in <lost_vs>.
+_gitwt_explain_lost() {
+  local branch="$1" lost="$2" lost_vs="$3" q="$4"
+  echo "Error: '$branch' has $lost commit(s) not in '$lost_vs', which deleting it would lose." >&2
+  echo "To delete it anyway: gitwt remove $q --branch --force" >&2
+  echo "To keep the branch: gitwt remove $q" >&2
 }
 
 # Prints the mount point a path is on (or would be on, for a path that doesn't exist yet).

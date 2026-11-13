@@ -160,16 +160,17 @@ It takes a branch, not a folder: to go to a folder, `cd` is shorter. When the br
 ### `gitwt remove`
 
 ```text
-gitwt remove <branch> [--branch] [--force]
+gitwt remove <branch or path> [--branch] [--force]      # alias: gitwt rm
 ```
 
-Removes the worktree that has `<branch>` checked out. If your shell is inside it, gitwt moves you to the main repo, but only once removal is going ahead: if it's refused, you stay where you are.
+Removes the worktree that has `<branch>` checked out, or the one whose top folder is `<path>` (a path is `.`, `..`, or starts with `/`, `./`, `../` or `~`; that's how to name a detached worktree). A path inside a worktree is refused, so `gitwt remove ./src` can't remove the whole worktree by accident. If your shell is inside it, gitwt moves you to the main repo, but only once removal is going ahead: if it's refused, you stay where you are.
 
 Before removing, gitwt checks that nothing would be lost:
 
 | In the worktree | What happens |
 |---|---|
 | Uncommitted changes or untracked files | Refuses. Commit or stash them first |
+| Initialised submodules | Refuses, since they'd be deleted with it |
 | A file listed in [`.worktreeinclude`](#copy-ignored-files-worktreeinclude), unchanged from the main repo's copy | Removes it quietly: the main repo still has it |
 | A listed file changed in the worktree | Refuses, and prints a `diff` command to compare it with the main repo's copy |
 | A listed file that exists only in the worktree | Refuses, and prints a `cp` command to copy it to the main repo. It also warns if the main repo doesn't ignore that file, since a copy there could be committed |
@@ -185,9 +186,10 @@ Changed here, so they differ from the main repo's copy. To compare:
 To remove it anyway and lose them: gitwt remove feature/x --force
 ```
 
-- **`--force`** skips these checks and removes the worktree anyway, permanently discarding uncommitted work and ignored files. Check what you'd lose first.
-- **`--branch`** also deletes the local branch, with `git branch -d`, so a branch with unmerged commits is kept. To delete it anyway: `git branch -D <branch>`.
-- **The main repo can't be removed.** `gitwt remove main`, when `main` is checked out in the main repo, is refused.
+- **`--force`** skips these checks and removes the worktree anyway, permanently discarding uncommitted work and ignored files. Check what you'd lose first. It doesn't unlock a locked worktree: run `git worktree unlock <path>` first.
+- **`--branch`** also deletes the local branch, but only when none of its commits would be lost: they're all in its upstream or, with no upstream or a deleted one, in the main repo's current branch. Where you run the command doesn't matter, and it's checked before anything is removed. A squash- or rebase-merged branch fails this check. With `--force`, the branch is deleted anyway, and gitwt prints the `git branch <name> <sha>` command that brings it back. On a branch with no worktree, `--branch` just deletes the branch, by the same rules.
+- **A worktree whose folder is gone** (`(stale)` in `gitwt list`): gitwt removes git's record of that one worktree, and leaves other stale records alone.
+- **The main repo can't be removed**, by branch or by path.
 - **Only the main repo's copy is compared.** gitwt doesn't check other worktrees, and `.worktreeinclude` is read from the main repo, the same list used when [copying files in](#copy-ignored-files-worktreeinclude).
 
 ### `gitwt move`
