@@ -137,3 +137,23 @@ teardown() { teardown_repo; }
   assert_output --partial "unknown option '--frm'"
   refute_output --partial "Fetching"
 }
+
+@test "gitwt leaves no variables behind in your shell" {
+  git init -q --bare -b main "$TEST_WORK_DIR/origin.git"
+  git remote add origin "$TEST_WORK_DIR/origin.git"
+  git push -q -u origin main
+  git push -q origin main:feat
+  git fetch -q origin
+  local cmds='gitwt new origin/feat; gitwt new x --from origin/main; gitwt remove feat --branch; gitwt list'
+  # Variable names before and after the commands; the ones gitwt's loader sets are expected
+  run bash -c 'cd "$1"; source "$2/gitwt.sh"; compgen -v | sort > "$3/before"; '"$cmds"' >/dev/null 2>&1; cd "$1"; compgen -v | sort > "$3/after"' \
+    _ "$TEST_REPO" "$BATS_TEST_DIRNAME/.." "$TEST_WORK_DIR"
+  run comm -13 "$TEST_WORK_DIR/before" "$TEST_WORK_DIR/after"
+  assert_output ""
+  command -v zsh >/dev/null || return 0
+  git worktree remove --force "$(wt x)"; git branch -D x >/dev/null
+  run zsh -fc 'cd "$1"; source "$2/gitwt.sh"; print -l ${(ok)parameters} > "$3/before"; '"$cmds"' >/dev/null 2>&1; cd "$1"; print -l ${(ok)parameters} > "$3/after"' \
+    _ "$TEST_REPO" "$BATS_TEST_DIRNAME/.." "$TEST_WORK_DIR"
+  run comm -13 "$TEST_WORK_DIR/before" "$TEST_WORK_DIR/after"
+  assert_output ""
+}

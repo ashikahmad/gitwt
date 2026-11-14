@@ -55,7 +55,8 @@ gitwt() {
     return 1
   fi
 
-  local cmd="${1:-help}"
+  # Outputs _gitwt_split_remote sets for its callers; local here so they never outlive a command
+  local cmd="${1:-help}" _gitwt_remote="" _gitwt_rest=""
   (( $# > 0 )) && shift
   case "$cmd" in
     new)                  _gitwt_new     "$@" ;;
@@ -564,6 +565,7 @@ _gitwt_explain_no_worktree() {
 
 # If <name> starts with a configured remote's name and a slash, sets _gitwt_remote and
 # _gitwt_rest (the part after the slash) and returns 0. The longest remote name wins.
+# gitwt() declares both local, so they're gone once the command ends.
 _gitwt_split_remote() {
   local r best=""
   _gitwt_remote="" _gitwt_rest=""
