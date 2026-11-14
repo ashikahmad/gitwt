@@ -186,6 +186,16 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert_output --partial "your 'feat' tracks 'origin/other', not 'origin/feat'"
 }
 
+@test "NEW-18: local x tracks a local branch: name it as a branch, not a ref" {
+  remote_commit feat
+  git fetch -q origin
+  git branch --track feat main
+  run "$GITWT_RUNNER" new origin/feat
+  assert_failure 1
+  assert_output --partial "your 'feat' tracks your local 'main', not 'origin/feat'"
+  refute_output --partial "refs/heads"
+}
+
 @test "NEW-19: local x with no upstream gets it, once the worktree is added" {
   remote_commit feat
   git fetch -q origin

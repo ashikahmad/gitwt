@@ -969,7 +969,9 @@ _gitwt_new_remote() {
   fi
   up_ref="$(git for-each-ref --format='%(upstream)' "refs/heads/$x" 2>/dev/null)"
   if [[ -n "$up_ref" && "$up_ref" != "$rref" ]]; then
-    echo "Error: your '$x' tracks '${up_ref#refs/remotes/}', not '$remote/$x'." >&2
+    local up_name="'${up_ref#refs/remotes/}'"
+    [[ "$up_ref" == refs/heads/* ]] && up_name="your local '${up_ref#refs/heads/}'"
+    echo "Error: your '$x' tracks $up_name, not '$remote/$x'." >&2
     echo "For your local '$x': gitwt new $(_gitwt_shq "$x")" >&2
     return 1
   fi
