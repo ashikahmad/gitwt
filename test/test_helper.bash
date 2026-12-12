@@ -23,6 +23,9 @@ setup_repo() {
   cd "$TEST_REPO" || return 1
 }
 
+# Prints where the default gitwt.path puts the worktree folder <slug>.
+wt() { printf '%s\n' "$TEST_WORK_DIR/worktrees/myrepo/$1"; }
+
 teardown_repo() {
   cd /tmp || true
   rm -rf "$TEST_WORK_DIR"

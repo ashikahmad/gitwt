@@ -112,7 +112,7 @@ registered_path() {
 @test "move: the main repo is refused" {
   run "$GITWT_RUNNER" move main "$TEST_WORK_DIR/x"
   assert_failure 1
-  assert_output --partial "checked out in the main repo"
+  assert_output --partial "the main repo, which can't be moved"
   assert [ ! -e "$TEST_WORK_DIR/x" ]
 }
 
@@ -194,7 +194,7 @@ registered_path() {
 
   run "$GITWT_RUNNER" move nope "$TEST_WORK_DIR/x"
   assert_failure 1
-  assert_output --partial "no worktree found"
+  assert_output --partial "no branch or worktree named"
 }
 
 @test "move: another drive is refused before trying" {
@@ -227,7 +227,9 @@ registered_path() {
   assert_equal "$(registered_path feat)" "$W/feat"
 }
 
-# ── review fixes ───────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - review fixes
+# -----------------------------------------------------------------------------
 
 @test "move: a failed mkdir removes the folders it already made" {
   git worktree add -q -b feat "$W/feat" HEAD
@@ -297,3 +299,84 @@ registered_path() {
   assert_output --partial "afile is a file"
   refute_output --partial "Moving"
 }
+
+# -----------------------------------------------------------------------------
+# MARK: - docs/behaviour.md, "gitwt move"
+# -----------------------------------------------------------------------------
+
+
+@test "MV-11: the main repo by path is refused" {
+  run "$GITWT_RUNNER" move . "$TEST_WORK_DIR/elsewhere"
+  assert_failure 1
+  assert_output --partial "the main repo, which can't be moved"
+}
+
+@test "TGT-2: a detached worktree by path, to a given path" {
+  git worktree add -q --detach "$(wt det)" HEAD
+  run "$GITWT_RUNNER" move "$(wt det)" "$TEST_WORK_DIR/det2"
+  assert_success
+  assert [ -d "$TEST_WORK_DIR/det2" ]
+  assert [ ! -d "$(wt det)" ]
+}
+
+@test "MV-12: a detached worktree with no path fails, naming the command with a path" {
+  git worktree add -q --detach "$(wt det)" HEAD
+  run "$GITWT_RUNNER" move "$(wt det)"
+  assert_failure 1
+  assert_output --partial "no branch for gitwt.path to place"
+  assert_output --partial "gitwt move $(wt det) <new path>"
+}
+
+@test "MV-14 / TGT-6: a branch with no worktree names gitwt new" {
+  git branch lone
+  run "$GITWT_RUNNER" move lone
+  assert_failure 1
+  assert_output --partial "'lone' has no worktree"
+  assert_output --partial "gitwt new lone"
+}
+
+@test "MV-14 / TGT-10: a stale worktree names gitwt remove" {
+  git worktree add -q -b gone "$(wt gone)" HEAD
+  mv "$(wt gone)" "$TEST_WORK_DIR/gone-away"
+  run "$GITWT_RUNNER" move gone
+  assert_failure 1
+  assert_output --partial "gitwt remove gone"
+}
+
+@test "MV-15: a worktree with another one inside it is refused" {
+  echo nest/ > .gitignore; git add .gitignore; git commit -qm ignore
+  git worktree add -q -b a "$W/a" HEAD
+  git worktree add -q -b b "$W/a/nest/b" HEAD
+  run "$GITWT_RUNNER" move a "$TEST_WORK_DIR/a2"
+  assert_failure 1
+  assert_output --partial "another worktree is inside this one, and git would lose track of it: $W/a/nest/b"
+  assert [ -d "$W/a/nest/b" ]
+  assert_equal "$(registered_path b)" "$W/a/nest/b"
+}
+
+@test "MV-7: inside another worktree and not ignored there → note" {
+  git worktree add -q -b a "$W/a" HEAD
+  git worktree add -q -b b "$W/b" HEAD
+  run "$GITWT_RUNNER" move b "$W/a/sub/"
+  assert_success
+  assert_output --partial "inside the worktree at $W/a and not ignored, so sub/b shows as untracked there"
+  assert_output --partial "echo 'sub/' >> .git/info/exclude"
+}
+
+@test "move: the unlock tip quotes a path with spaces" {
+  git worktree add -q -b lk "$TEST_WORK_DIR/lk wt" HEAD
+  git worktree lock "$TEST_WORK_DIR/lk wt"
+  run "$GITWT_RUNNER" move lk "$TEST_WORK_DIR/x"
+  assert_failure 1
+  assert_output --partial "git worktree unlock '$TEST_WORK_DIR/lk wt'"
+}
+
+@test "move: a quoted ~ in the new path means your home folder" {
+  git worktree add -q -b feat "$W/feat" HEAD
+  mkdir -p "$TEST_WORK_DIR/home"
+  run env HOME="$TEST_WORK_DIR/home" "$GITWT_RUNNER" move feat '~/moved'
+  assert_success
+  assert_output --partial "Moving 'feat' to: $TEST_WORK_DIR/home/moved"
+  assert_equal "$(registered_path feat)" "$(cd "$TEST_WORK_DIR/home/moved" && pwd -P)"
+}
+

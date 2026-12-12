@@ -6,7 +6,7 @@
 # From a clone:
 #   bash install.sh
 #
-# Puts gitwt.sh and _gitwt in ~/.config/gitwt/ and adds the lines that load them to
+# Puts gitwt.sh, _gitwt and lib/ in ~/.config/gitwt/ and adds the lines that load them to
 # ~/.zshrc and/or ~/.bashrc. Running it again updates gitwt and adds nothing twice.
 # Without a clone it downloads the files for this version's tag; set GITWT_REF to a
 # branch or tag to install something else, e.g. GITWT_REF=main.
@@ -27,7 +27,7 @@ if (return 0 2>/dev/null); then
   return 1
 fi
 
-GITWT_VERSION="0.2.0"
+GITWT_VERSION="0.3.0"
 
 main() {
   set -euo pipefail
@@ -35,8 +35,9 @@ main() {
   local ref="${GITWT_REF:-v$GITWT_VERSION}"
   RAW_URL="https://raw.githubusercontent.com/ashikahmad/gitwt/$ref"
   INSTALL_DIR="$HOME/.config/gitwt"
-  FILES=(gitwt.sh _gitwt)
-  SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/#whats-supported"
+  # gitwt.sh last: it needs lib/, so if a copy fails partway, the old gitwt.sh stays in place
+  FILES=(lib/args.sh lib/text.sh lib/paths.sh lib/help.txt _gitwt gitwt.sh)
+  SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/install/#whats-supported"
   TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0
   trap cleanup EXIT
 
@@ -55,7 +56,9 @@ main() {
   finish
 }
 
-# ── output ─────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - output
+# -----------------------------------------------------------------------------
 
 setup_output() {
   if [[ -t 1 ]]; then
@@ -88,7 +91,9 @@ shell_quote() {
   if [[ "$1" =~ ^[A-Za-z0-9_./~+-]+$ ]]; then printf '%s' "$1"; else printf '%q' "$1"; fi
 }
 
-# ── where the files come from ──────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - where the files come from
+# -----------------------------------------------------------------------------
 
 # Follows symlinks to <path> (readlink -f isn't on older macOS).
 resolve_link() {
@@ -111,10 +116,17 @@ fetch() {
   fi
 }
 
-# Checks <dir>'s gitwt.sh and _gitwt are really gitwt's files.
+# Checks <dir>'s files are really gitwt's (a failed download can leave an error page).
 check_files() {
+  local f
   grep -q '^gitwt() {' "$1/gitwt.sh" || fail "$1/gitwt.sh isn't gitwt. $2"
   grep -q '^#compdef gitwt' "$1/_gitwt" || fail "$1/_gitwt isn't gitwt's completion file. $2"
+  for f in "${FILES[@]}"; do
+    case "$f" in
+      lib/*.sh) grep -q '^# gitwt: ' "$1/$f" || fail "$1/$f isn't part of gitwt. $2" ;;
+      lib/help.txt) grep -q '^gitwt ' "$1/$f" || fail "$1/$f isn't gitwt's help. $2" ;;
+    esac
+  done
 }
 
 # Sets SOURCE_DIR: a clone, if gitwt.sh and _gitwt sit next to this script (followed
@@ -141,6 +153,7 @@ find_source() {
     echo "From: $RAW_URL"
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gitwt-install.XXXXXX")" || fail "could not create a temporary folder."
     for f in "${FILES[@]}"; do
+      mkdir -p "$(dirname "$TMP_DIR/$f")" || fail "could not create a temporary folder."
       fetch "$RAW_URL/$f" "$TMP_DIR/$f" \
         || fail "could not download $f from $RAW_URL. Check your connection, and that '$ref' is a gitwt branch or tag."
     done
@@ -151,7 +164,9 @@ find_source() {
   echo ""
 }
 
-# ── files ──────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - files
+# -----------------------------------------------------------------------------
 
 # One install at a time, so two at once can't both add the shell config lines.
 take_lock() {
@@ -195,7 +210,8 @@ install_files() {
       # Copy next to it, then rename over it: works even when the old file is read-only
       # (A link to nothing, say to a deleted clone, is replaced too.)
       PARTIAL="$dest.new.$$"
-      cp "$src" "$PARTIAL" || fail "could not write to $INSTALL_DIR."
+      mkdir -p "$(dirname "$dest")" || fail "could not create $(dirname "$dest")."
+      cp "$src" "$PARTIAL" || fail "could not write to $(dirname "$dest")."
       mv -f "$PARTIAL" "$dest" || fail "could not replace $dest."
       PARTIAL=""
       if (( existed )); then green "  $f: updated"; else green "  $f: installed"; fi
@@ -204,7 +220,9 @@ install_files() {
   echo ""
 }
 
-# ── shell config ───────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - shell config
+# -----------------------------------------------------------------------------
 
 # Escapes <text> for use in an extended regular expression.
 re_escape() {
@@ -282,11 +300,11 @@ global_compinit() {
 }
 
 # Appends the line that loads <name> to <file>. In ~/.profile, which sh reads too, it
-# only loads in bash.
+# only loads in bash, and not in a bash running as sh (macOS's sh), which can't read it.
 add_line() {
   local file="$1" name="$2" line
   line="source \"\$HOME/.config/gitwt/$name\""
-  [[ "${file##*/}" == .profile ]] && line="[ -n \"\$BASH_VERSION\" ] && . \"\$HOME/.config/gitwt/$name\""
+  [[ "${file##*/}" == .profile ]] && line="[ -n \"\$BASH_VERSION\" ] && ! shopt -oq posix && . \"\$HOME/.config/gitwt/$name\""
   printf '\n# gitwt — git worktree helper\n%s\n' "$line" >> "$file" || fail "could not write to $file."
   green "  $file: added a line to load $name"
 }
@@ -429,7 +447,9 @@ wire_shells() {
   echo ""
 }
 
-# ── done ───────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - done
+# -----------------------------------------------------------------------------
 
 finish() {
   local version

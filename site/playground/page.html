@@ -1,0 +1,1207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitwt playground</title>
+<meta name="claude:search" content="An interactive playground for the gitwt command-line tool. Build a gitwt command from dropdowns, then follow its decisions as a tree that runs down the way the program does; each question about the repo has answer buttons, and picking another answer takes that branch. Beside it is what gitwt prints, and below, the behaviour-spec cases that apply. It looks like a terminal window over a decision tree, like a command simulator or flowchart explainer.">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#eff1f5,#303446);--soft:light-dark(#e6e9ef,#292c3c);
+ --ink:light-dark(#4c4f69,#c6d0f5);--muted:light-dark(#6c6f85,#a5adce);--line:light-dark(#ccd0da,#414559);
+ --acc:light-dark(#307820,#a6d189);--on-acc:light-dark(#eff1f5,#232634);
+ --term:light-dark(#e6e9ef,#232634);--bar:light-dark(#dce0e8,#292c3c);--dot:light-dark(#bcc0cc,#51576d);
+ --err:light-dark(#d20f39,#e78284);--warn:light-dark(#b5490a,#ef9f76);--blue:light-dark(#1e66f5,#8caaee);
+ --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+ --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
+code{font-family:var(--mono);font-size:.9em;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:.05em .35em;overflow-wrap:anywhere}
+.crumbs{display:flex;gap:18px;margin:0 0 18px;font-size:15px}
+.crumbs a{color:var(--muted);text-decoration:none;padding:6px 0}
+.crumbs a:hover{color:var(--acc)}
+.crumbs a:first-child{font-weight:700;color:var(--ink)}
+footer a{color:var(--acc)}
+.band{padding-block:clamp(20px,3vw,40px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 10px;letter-spacing:-.01em}
+header h1 span{font-family:var(--mono);font-weight:600}
+header p{margin:0;max-width:72ch;color:var(--muted);font-size:17px}
+.ex{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.ex b{font-weight:600;color:var(--muted);font-size:14px;align-self:center;margin-right:4px}
+.ex button,.opt{font:14px var(--sans);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:7px 14px;min-height:40px;cursor:pointer}
+.ex button{background:var(--soft)}
+.ex button:hover,.opt:hover{border-color:var(--acc)}
+.ex button[aria-pressed=true],.opt[aria-pressed=true]{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
+.ex button:focus-visible,.opt:focus-visible,.tbar button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.term{background:var(--term);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 18px 40px -24px light-dark(rgba(76,79,105,.45),rgba(0,0,0,.6))}
+.tbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--bar);padding:8px 14px;border-bottom:1px solid var(--line)}
+.tbar i{width:12px;height:12px;border-radius:50%;background:var(--dot);flex:none}
+.tbar .gap{flex:1}
+.tbar span.t{margin-left:8px;font:13px var(--mono);color:var(--muted)}
+.tbar button{font:13px var(--sans);background:none;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 10px;min-height:32px;cursor:pointer}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:18px;font:17px var(--mono)}
+.line .p{color:var(--acc);font-weight:700}
+.fixed{color:var(--ink);font-weight:600}
+.chip{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:16px var(--mono);cursor:pointer;white-space:nowrap}
+.chip::after{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-2px);margin-left:2px}
+.chip.off{color:var(--muted);border-style:dashed;background:transparent}
+.chip.sm{min-height:34px;padding:3px 10px;font-size:13px;margin-left:4px}
+.chip select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
+.chip:focus-within,button.chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.chip.tog::after{display:none}
+main.wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:900px){main.wrap{grid-template-columns:minmax(0,1fr)}}
+.side{position:sticky;top:16px}
+@media(max-width:900px){.side{position:static}}
+h2{font-size:20px;margin:0 0 4px}
+.hint{font-size:14px;color:var(--muted);margin:0 0 6px}
+.verdict{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;padding:14px 18px;border-radius:12px;margin:0 0 18px;background:color-mix(in srgb,var(--acc) 16%,var(--bg));border:1px solid color-mix(in srgb,var(--acc) 45%,var(--bg))}
+.verdict.bad{background:color-mix(in srgb,var(--err) 12%,var(--bg));border-color:color-mix(in srgb,var(--err) 40%,var(--bg))}
+.verdict b{font:700 clamp(24px,3.5vw,32px)/1 var(--mono);color:var(--acc)}
+.verdict.bad b{color:var(--err)}
+.verdict span{font-size:16px;font-weight:600}
+ol.tree{list-style:none;margin:12px 0 0;padding:0}
+ol.tree li{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;padding:0 0 16px}
+ol.tree li:not(:last-child)::before{content:"";position:absolute;left:13px;top:28px;bottom:2px;width:2px;background:var(--line)}
+.ic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 14px var(--mono);background:var(--soft);border:1px solid var(--line);color:var(--muted)}
+.k-do .ic{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.k-fail .ic{background:var(--err);border-color:var(--err);color:var(--on-acc)}
+.k-note .ic{color:var(--warn);border-color:var(--warn)}
+.st{padding-top:2px}
+.st q{quotes:none;font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ans{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--muted);font-size:14px}
+.k-fail .st{color:var(--err);font-weight:600}
+.id{display:inline-block;font:600 13px var(--mono);color:var(--blue);border:1px solid color-mix(in srgb,var(--blue) 40%,var(--bg));border-radius:5px;padding:1px 6px;margin-left:6px;text-decoration:none;white-space:nowrap}
+.id:hover{background:color-mix(in srgb,var(--blue) 12%,var(--bg))}
+pre.out{margin:0;padding:16px 18px;font:13.5px/1.6 var(--mono);color:var(--ink);white-space:pre;overflow-x:auto}
+pre.out .e{color:var(--err)}
+pre.out .w{color:var(--warn)}
+pre.out .g,pre.out .x{color:var(--muted)}
+pre.out .p{color:var(--acc);font-weight:700}
+.legend{font-size:13px;color:var(--muted);margin:8px 0 0}
+.cases{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px;margin-top:12px}
+.case{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--soft)}
+.case.hl{outline:2px solid var(--blue);outline-offset:1px}
+.case h3{margin:0 0 6px;font-size:15px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.case h3 .id{margin:0}
+.case h3 small{font-weight:400;color:var(--muted);font-size:13px}
+.case dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;font-size:15px}
+.case dt{color:var(--muted)}
+.case dd{margin:0}
+@media(max-width:600px){.case dl{grid-template-columns:minmax(0,1fr)}.case dd{margin-bottom:6px}}
+footer{color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+footer p{margin:0 0 6px;max-width:80ch}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+ <nav class="crumbs" aria-label="Site"><a href="../">gitwt</a><a href="../docs/">Docs</a><a href="https://github.com/ashikahmad/gitwt">GitHub</a></nav>
+ <h1><span>gitwt</span> playground</h1>
+ <p>Build a command, then follow gitwt's decisions down the tree. Where it asks about the repo, pick an answer to take that branch. The sample repo is <code>shop</code> at <code>~/code/shop</code>; worktrees go to <code>~/code/worktrees/shop/&lt;branch&gt;</code>, and a detached one, <code>hotfix</code>, is at <code>3f9c2ab</code>.</p>
+ <div class="ex" id="ex"><b>Try</b></div>
+</div></header>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+ <div class="term">
+  <div class="tbar" id="env"></div>
+  <div class="line" id="cmdline"></div>
+ </div>
+</div></div>
+
+<main class="wrap band" style="padding-top:0">
+ <section>
+  <div class="verdict" id="verdict"></div>
+  <h2>How gitwt decides</h2>
+  <p class="hint">Top to bottom, as the code runs. Highlighted answers are the current branch; pick another to follow it.</p>
+  <ol class="tree" id="steps"></ol>
+ </section>
+ <section class="side">
+  <h2>What it prints</h2>
+  <div class="term" style="margin-top:12px"><div class="tbar"><i></i><i></i><i></i><span class="t" id="shname">zsh</span></div><pre class="out" id="out"></pre></div>
+  <p class="legend"><span style="color:var(--err)">Error</span> and <span style="color:var(--warn)">note</span> lines go to stderr. Grey lines are git's own output, shortened. Paths are shown with <code>~</code>; gitwt prints them in full.</p>
+ </section>
+</main>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+ <h2>Spec cases on this path</h2>
+ <div class="cases" id="cases"></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+ <p>The decisions follow gitwt 0.3.0 and its behaviour spec, <a href="https://github.com/ashikahmad/gitwt/blob/main/docs/behaviour.md"><code>docs/behaviour.md</code></a>. Case texts and help text are copied from the spec and <code>lib/help.txt</code> when the page is built; the steps and messages are written to match <code>gitwt.sh</code>.</p>
+ <p>Commit counts, times and hashes are sample values.</p>
+</div></footer>
+
+<script id="data" type="application/json">"__DATA__"</script>
+<script>
+{
+const DATA = JSON.parse(document.getElementById('data').textContent);
+const X = 'feature/login', MAIN = '~/code/shop', WTS = '~/code/worktrees/shop', WT = WTS + '/feature-login', HOT = WTS + '/hotfix';
+const VERSION = '0.3.0';
+const slug = b => b.replace(/\//g, '-');
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// MARK: help text, as lib/help.txt holds it
+const HELP = (() => {
+  const h = {intro: [], footer: [], cmds: [], body: {}, aka: {}, owner: {}};
+  let kind = '', cur = '';
+  for (const l of DATA.help.split('\n')) {
+    if (l.startsWith('#')) continue;
+    if (l.startsWith('@')) {
+      const w = l.slice(1).split(' ').filter(Boolean);
+      kind = w[0]; cur = '';
+      if (kind === 'command') {
+        cur = w[1]; h.cmds.push(cur); h.aka[cur] = w.slice(2); h.owner[cur] = cur; h.body[cur] = [];
+        for (const a of w.slice(2)) h.owner[a] = cur;
+      }
+      continue;
+    }
+    if (kind === 'intro') h.intro.push(l);
+    else if (kind === 'footer') h.footer.push(l);
+    else if (kind === 'command') h.body[cur].push(l);
+  }
+  return h;
+})();
+const trimEnd = a => { a = a.slice(); while (a.length && a[a.length - 1] === '') a.pop(); return a; };
+const helpBlock = c => trimEnd(HELP.body[HELP.owner[c]]);
+const helpSummary = () => {
+  const lab = c => c + (HELP.aka[c].length ? ', ' + HELP.aka[c].join(', ') : '');
+  const w = Math.max(...HELP.cmds.map(c => lab(c).length));
+  return trimEnd([...HELP.intro, ...HELP.cmds.map(c => '  ' + lab(c).padEnd(w) + '   ' + HELP.body[c][0]), ...HELP.footer]);
+};
+const usageLines = c => helpBlock(c).filter(l => l.startsWith('Usage:'));
+
+// MARK: the choices on the command line
+const CMDS = [['new','new'],['switch','switch'],['sw','sw (switch)'],['remove','remove'],['rm','rm (remove)'],['move','move'],['mv','mv (move)'],['list','list'],['ls','ls (list)'],['version','version'],['help','help'],['','(nothing)'],['nwe','nwe, a typo']];
+const CANON = {new:'new', switch:'switch', sw:'switch', remove:'remove', rm:'remove', move:'move', mv:'move', list:'list', ls:'list', version:'version', help:'help', '':'help'};
+const canon = c => (c in CANON ? CANON[c] : null);
+const TARGETS = [
+  ['feature/login', 'feature/login: a branch'],
+  ['main', "main: the main repo's branch"],
+  ['origin/feature/login', "origin/feature/login: the remote's name for it"],
+  ['worktrees/shop/feature-login', 'worktrees/shop/feature-login: the PATH gitwt list shows'],
+  ['(detached:3f9c2ab)', '(detached:3f9c2ab): the label gitwt list shows'],
+  [WT, WT + ': its folder'],
+  [WT + '/src', WT + '/src: a folder inside it'],
+  [HOT, HOT + ': the detached worktree'],
+  [MAIN, MAIN + ': the main repo'],
+  ['~/Downloads', '~/Downloads: not a worktree'],
+  ['nothing-here', 'nothing-here: no such name'],
+  ['', '(nothing)']];
+const PATH_TARGETS = [WT + '/src', HOT, MAIN, '~/Downloads'];
+const ARGS = {
+  branch: [['feature/login','feature/login'],['login','login: a new name, no remote has it'],['origin/feature/login',"origin/feature/login: the remote's branch"],['up/feature/login',"up/feature/login: up isn't a remote"],['origin/HEAD','origin/HEAD'],['bad..name',"bad..name: not a valid branch name"],['','(nothing)']],
+  from: [['','(no --from)'],['main','main: a local branch'],['origin/main','origin/main: a remote branch'],['origin/spike',"origin/spike: not on origin as of your last fetch"],['v1.2','v1.2: a tag'],['3f9c2ab','3f9c2ab: a commit'],['release','release: only a remote has it'],['nope','nope: nothing has that name']],
+  dest: [['','(no path: where gitwt.path puts it)'],['~/code/wt/login','~/code/wt/login: a new path'],['~/code/archive/','~/code/archive/: into a folder'],['~/code/old/','~/code/old/: a folder that already has a feature-login'],[WT,'where feature/login already is'],[MAIN + '/tmp/login', MAIN + '/tmp/login: inside the main repo'],['/Volumes/USB/login','/Volumes/USB/login: another drive'],[WT + '/old', WT + '/old: inside itself'],['~/notes.txt/login','~/notes.txt/login: under a file']],
+  lflag: [['','(no flag)'],['-l','-l: also count changes'],['-s','-s: branch and path only'],['-l -s','-l -s: both']],
+  topic: [['','(no command)'],['new','new'],['rm','rm: an alias'],['nwe','nwe: a typo']],
+  extra: [['','(nothing more)'],['--help','--help'],['--frm','--frm main: an unknown option'],['oops','oops: one argument too many']]};
+const EXTRA = {'': [], '--help': ['--help'], '--frm': ['--frm', 'main'], 'oops': ['oops']};
+const SHELLS = [['zsh','zsh'],['bash','bash 5'],['bash3',"bash 3.2 (macOS's /bin/bash)"]];
+const FOLDERS = [['main', MAIN], ['top', WT], ['sub', WT + '/src'], ['norepo', '~ (not in a git repo)']];
+
+// Everything about the repo; the answers in the tree change these
+const D = {cmd:'new', branch:'origin/feature/login', from:'', fetch:false, target:'feature/login', rbranch:false, force:false, dest:'', lflag:'', topic:'', extra:'',
+  sh:'zsh', cwd:'main', head:'main', remotes:'o', xs:'nowt', locked:false, whoHas:'origin', up:'same', vs:'behind',
+  baseUp:'same', tagR:'same', setup:'include', odd:false, taken:false, badPath:false, addFails:false, fetchFails:false,
+  files:'clean', commits:'safe', nested:false, delFails:false, gpath:'default', autoTaken:false, subm:false};
+
+const PRESETS = [
+  ['Remote branch, yours behind', {branch:'origin/feature/login', xs:'nowt', vs:'behind'}],
+  ['…and checked out', {branch:'origin/feature/login', xs:'wt', vs:'behind'}],
+  ['Only on origin', {branch:'feature/login', xs:'none', whoHas:'origin'}],
+  ['On two remotes', {branch:'feature/login', xs:'none', remotes:'ou', whoHas:'all'}],
+  ['New branch, --fetch', {branch:'feature/login', xs:'none', whoHas:'none', fetch:true, baseUp:'behind'}],
+  ['A tag that moved', {branch:'feature/login', xs:'none', whoHas:'none', from:'v1.2', fetch:true, tagR:'differs'}],
+  ['Folder gone', {branch:'feature/login', xs:'stale'}],
+  ['Squash-merged branch', {cmd:'remove', xs:'wt', rbranch:true, commits:'squash'}],
+  ['Changed .env', {cmd:'remove', xs:'wt', files:'envChanged', cwd:'sub'}],
+  ['Move from inside', {cmd:'move', xs:'wt', dest:'~/code/archive/', cwd:'sub'}],
+  ['A PATH from list', {cmd:'switch', xs:'wt', target:'worktrees/shop/feature-login'}],
+  ['A typo', {cmd:'nwe'}]];
+
+// MARK: the sample repo
+const R = {o:['origin'], ou:['origin','upstream'], oud:['origin','upstream'], fu:['fork','upstream'], none:[]};
+const isNew = s => canon(s.cmd) === 'new';
+const remotesOf = s => isNew(s) ? R[s.remotes] : ['origin'];
+const defaultRemote = s => isNew(s) && s.remotes === 'oud' ? 'upstream' : '';
+const withOrigin = s => s.remotes === 'fu' || s.remotes === 'none' ? 'o' : s.remotes;
+function fetchRemote(s) {
+  const rs = remotesOf(s), d = defaultRemote(s);
+  if (d && rs.includes(d)) return d;
+  if (rs.length === 1) return rs[0];
+  return rs.includes('origin') ? 'origin' : '';
+}
+// Remote <r> has a branch feature/login (after the fetch, when there is one)
+const hasX = (s, r) => remotesOf(s).includes(r) && (s.whoHas === 'all' || s.whoHas === r);
+const knownFor = (s, name) => name === X ? remotesOf(s).filter(r => hasX(s, r)) : name === 'release' ? remotesOf(s).slice(0, 1) : [];
+function splitRemote(s, name) {
+  let best = '';
+  for (const r of remotesOf(s)) if (name.startsWith(r + '/') && r.length > best.length) best = r;
+  return best ? {r: best, rest: name.slice(best.length + 1)} : null;
+}
+const isLocal = (s, b) => b === 'main' || (b === X && s.xs !== 'none') || (b === 'origin/feature/login' && s.odd && isNew(s));
+function xUp(s) {
+  const r = remotesOf(s)[0];
+  if (!r) return null;
+  if (s.up === 'same') return {r, name: r + '/' + X, exists: hasX(s, r)};
+  if (s.up === 'other') return {r, name: r + '/' + X + '-old', exists: true};
+  return null;
+}
+function mainUp(s) {
+  const r = remotesOf(s)[0];
+  if (!r || s.baseUp === 'none') return null;
+  return {r, name: r + '/main', exists: s.baseUp !== 'gone'};
+}
+const startCwd = s => s.cwd === 'norepo' ? '~' : isNew(s) || canon(s.cmd) === 'help' || s.cmd === 'version' ? MAIN : s.cwd === 'top' ? WT : s.cwd === 'sub' ? WT + '/src' : MAIN;
+const isPath = t => t === '.' || t === '..' || /^(\/|\.\/|\.\.\/|~)/.test(t);
+
+function closest(word) {
+  const dist = (a, b) => {
+    const d = [];
+    for (let i = 0; i <= a.length; i++) d[i] = [i];
+    for (let j = 0; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) v = Math.min(v, d[i-2][j-2] + 1);
+      d[i][j] = v;
+    }
+    return d[a.length][b.length];
+  };
+  let best = null, name = '', ties = 0;
+  for (const c of HELP.cmds) {
+    const n = dist(word, c);
+    if (best === null || n < best) { best = n; name = c; ties = 0; } else if (n === best) ties++;
+  }
+  return best !== null && best <= 2 && !ties ? name : '';
+}
+
+// MARK: recording a run
+class Stop {}
+let T;
+const q = t => `<q>${esc(t)}</q>`;
+// A question whose answer the command line or the shell settles
+const ask = (html, ans, ...ids) => T.steps.push({k: 'q', html, ans, ids});
+// A question about the repo: opts are [label, state change, is current]; the page shows each
+// as a button, and the current one decides which way the run goes
+function choose(k, html, opts, ...ids) {
+  let i = opts.findIndex(o => o[2]);
+  if (i < 0) i = 0;
+  T.steps.push({k, html, ids, opts: opts.map((o, j) => ({l: o[0], p: o[1], on: j === i}))});
+}
+const pick = (html, opts, ...ids) => choose('q', html, opts, ...ids);
+const act = (html, ...ids) => T.steps.push({k: 'do', html, ids});
+const note = (html, ...ids) => T.steps.push({k: 'note', html, ids});
+const O = t => T.lines.push(['o', t]);
+const E = t => T.lines.push([t.startsWith('Error:') || t.startsWith('fatal:') ? 'e' : 'w', t]);
+const G = t => T.lines.push(['g', t]);
+function die(ids, lines, why) {
+  for (const l of lines) if (l) E(l);
+  T.steps.push({k: 'fail', html: why || (T.fetched ? 'Fail. Only the fetch has changed anything.' : 'Fail. Nothing has changed.'), ids: [].concat(ids)});
+  throw new Stop();
+}
+function usageError(cmd, msg, id) {
+  E('Error: ' + msg);
+  for (const l of usageLines(cmd)) E(l);
+  E(`For more: gitwt ${cmd} --help`);
+  die(id, [], "Fail with the command's usage. Nothing else runs.");
+}
+function requireRepo(s) {
+  if (s.cwd === 'norepo') { ask('Is this folder inside a git repo?', 'no', 'ALL-10'); die('ALL-10', ['Error: not inside a git repo.']); }
+}
+const yesNo = (key, yesOn, ids = {}) => [['no', {[key]: false}, !yesOn], ['yes', {[key]: true}, yesOn]];
+
+function run(s) {
+  T = {steps: [], lines: [], code: 0, cwd: startCwd(s), start: startCwd(s), fetched: false, kept: ''};
+  try { main(s); } catch (e) { if (!(e instanceof Stop)) throw e; T.code = 1; }
+  return T;
+}
+
+function argvOf(s) {
+  const a = [], c = canon(s.cmd);
+  if (c === 'new') { if (s.branch) a.push(s.branch); if (s.from) a.push('--from', s.from); if (s.fetch) a.push('--fetch'); }
+  if (c === 'switch' && s.target) a.push(s.target);
+  if (c === 'remove') { if (s.target) a.push(s.target); if (s.rbranch) a.push('--branch'); if (s.force) a.push('--force'); }
+  if (c === 'move') { if (s.target) a.push(s.target); if (s.dest) a.push(s.dest); }
+  if (c === 'list' && s.lflag) a.push(...s.lflag.split(' '));
+  if (s.cmd === 'help' && s.topic) a.push(s.topic);
+  if (c) a.push(...EXTRA[s.extra]);
+  return a;
+}
+const FLAGS = {new: {max:1, f:{'--fetch':0, '--from':1}}, switch: {max:1, f:{}}, remove: {max:1, f:{'--branch':0, '--force':0}},
+  move: {max:2, f:{}}, list: {max:0, f:{'-l':0, '--long':0, '-s':0, '--short':0}}, version: {max:0, f:{}}, help: {max:1, f:{}}};
+function parse(cmd, argv) {
+  const sp = FLAGS[cmd], pos = [], opts = {};
+  let i = 0;
+  while (i < argv.length) {
+    const a = argv[i++];
+    if (!a.startsWith('-')) { pos.push(a); continue; }
+    if (a === '-h' || a === '--help') return {help: true};
+    if (!(a in sp.f)) return {err: `unknown option '${a}'.`, id: 'ALL-1'};
+    if (sp.f[a]) {
+      if (i >= argv.length || argv[i].startsWith('-')) return {err: `${a} needs a value.`, id: 'ALL-3'};
+      opts[a.replace(/^-+/, '')] = argv[i++];
+    } else opts[a.replace(/^-+/, '')] = 1;
+  }
+  if (pos.length > sp.max) return {err: 'too many arguments.', id: 'ALL-2'};
+  return {pos, opts};
+}
+
+function main(s) {
+  if (s.sh === 'bash3') {
+    ask('Is the shell zsh, or bash 4 or newer?', 'no, bash 3.2', 'ALL-11');
+    die('ALL-11', ["gitwt doesn't support bash 3.2.57(1)-release; it needs zsh, or bash 4 or newer.", 'See https://ashikahmad.github.io/gitwt/docs/install/#whats-supported']);
+  }
+  const c = canon(s.cmd);
+  if (c === null) {
+    ask(`Is ${q(s.cmd)} a command or an alias?`, 'no', 'ALL-9');
+    unknownCommand(s.cmd);
+  }
+  if (s.cmd !== c && s.cmd) ask(`Which command is ${q(s.cmd)}?`, `an alias of ${c}`);
+  const p = parse(c, argvOf(s));
+  if (p.help) {
+    ask('Is <q>-h</q> or <q>--help</q> among the arguments?', 'yes', 'ALL-7');
+    for (const l of helpBlock(c)) O(l);
+    act(`Print ${c}'s help and stop, whatever else was given.`, 'ALL-7');
+    return;
+  }
+  if (p.err) usageError(c, p.err, p.id === 'ALL-2' && (c === 'version' || c === 'help') ? ['ALL-2', 'VH-4'] : p.id);
+  ({new: cmdNew, switch: cmdSwitch, remove: cmdRemove, move: cmdMove, list: cmdList, version: cmdVersion, help: cmdHelp})[c](s, p.pos, p.opts);
+}
+
+function unknownCommand(word, id = 'ALL-9') {
+  const close = closest(word);
+  const list = HELP.cmds.map(c => c + (HELP.aka[c].length ? ` (${HELP.aka[c].join(', ')})` : '')).join(', ');
+  die(id === 'ALL-9' ? 'ALL-9' : [id, 'ALL-9'], [`Error: unknown command '${word}'.`, close ? `Did you mean: gitwt ${close}` : '', 'Commands: ' + list],
+    close ? `Fail, suggesting ${q(close)}, the closest command.` : 'Fail, listing the commands.');
+}
+
+function cmdVersion() { O('gitwt ' + VERSION); act('Print the version.', 'VH-1'); }
+function cmdHelp(s, pos) {
+  if (pos.length) {
+    if (!(pos[0] in HELP.owner)) { ask(`Is ${q(pos[0])} a command or an alias?`, 'no', 'VH-3'); unknownCommand(pos[0], 'VH-3'); }
+    for (const l of helpBlock(pos[0])) O(l);
+    act(`Print ${HELP.owner[pos[0]]}'s help, the same as <q>gitwt ${esc(HELP.owner[pos[0]])} --help</q>.`, 'VH-3');
+    return;
+  }
+  for (const l of helpSummary()) O(l);
+  act('Print the command summary.', 'VH-2');
+}
+
+// MARK: questions about feature/login
+const xsKeep = s => s.xs === 'none' ? 'nowt' : s.xs;
+function pickWorktree(s, ...ids) {
+  pick('Does it have a worktree?', [['yes', {xs: 'wt'}, s.xs === 'wt'], ['yes, but its folder is gone', {xs: 'stale'}, s.xs === 'stale'], ['no', {xs: 'nowt'}, s.xs === 'nowt']], ...ids);
+}
+function pickUpstream(s, html, ...ids) {
+  const r = remotesOf(s)[0];
+  pick(html, [...(r ? [[r + '/' + X, {up: 'same'}, s.up === 'same'], [r + '/' + X + '-old', {up: 'other'}, s.up === 'other']] : []),
+    ['nothing', {up: 'none'}, s.up === 'none' || (!r && s.up !== 'local')], ['your local main', {up: 'local'}, s.up === 'local']], ...ids);
+}
+const VS = [['the same commit', 'same'], ['3 commits behind', 'behind'], ['2 commits ahead', 'ahead'], ['diverged: 2 ahead, 3 behind', 'diverged']];
+
+// MARK: gitwt new
+function cmdNew(s, pos, opts) {
+  const branch = pos[0] || '', from = opts.from || '', fetch = !!opts.fetch;
+  if (!branch) usageError('new', 'gitwt new needs a branch.', 'ALL-8');
+  requireRepo(s);
+  if (branch.includes('..')) {
+    ask(`Is ${q(branch)} a valid branch name?`, 'no', 'NEW-49');
+    die('NEW-49', [`Error: '${branch}' isn't a valid branch name: '${branch}' is not a valid branch name`]);
+  }
+
+  // Which form: your local branch, <remote>/<x>, or a bare name
+  const spB = splitRemote(s, branch);
+  if (branch === X) pick(`Is ${q(X)} one of your local branches?`, [['yes', {xs: xsKeep(s)}, s.xs !== 'none'], ['no', {xs: 'none'}, s.xs === 'none']]);
+  else if (spB && spB.rest === X) pick(`Is ${q(branch)} one of your local branches?`, [['no', {odd: false}, !s.odd], ['yes: a local branch has that very name', {odd: true}, s.odd]]);
+  else ask(`Is ${q(branch)} one of your local branches?`, 'no');
+
+  let form, x = branch, remote = '';
+  if (isLocal(s, branch)) {
+    form = 'local';
+    if (from) die('NEW-6', [`Error: '${branch}' already exists, and --from is only for new branches.`, `To use it: gitwt new ${branch}`]);
+    if (spB) {
+      pick(`Does ${spB.r} also have a branch ${q(spB.rest)}?`, [['no', {whoHas: 'none'}, !hasX(s, spB.r)], ['yes', {whoHas: spB.r}, hasX(s, spB.r)]], hasX(s, spB.r) ? 'NEW-22' : 'NEW-23');
+      if (hasX(s, spB.r)) E(`Note: using your local branch '${branch}', not the remote's '${spB.rest}'. To reach the remote's, rename yours: git branch -m ${branch} <new-name>`);
+    }
+  } else if (spB) {
+    form = 'remote'; remote = spB.r; x = spB.rest;
+    ask(`Does it start with a remote's name?`, `yes: ${remote}, branch ${x}`, 'NEW-11');
+    if (x === 'HEAD') die('NEW-24', [`Error: '${branch}' isn't a branch. Name the branch: gitwt new ${remote}/<branch>`]);
+    if (from) die('NEW-21', [`Error: --from is only for new branches, and '${branch}' isn't new.`, `To work on it: gitwt new ${branch}`]);
+  } else {
+    form = 'bare';
+    if (branch.includes('/')) ask(`Does it start with a remote's name?`, `no: ${branch.split('/')[0]} isn't a remote`, ...(branch === X ? [] : ['NEW-27']));
+  }
+
+  // Checks a fetch can't change come first (ALL-12)
+  let cur = '', base = null;
+  if (form === 'bare') {
+    if (from) {
+      if (branch === X && !fetch) {
+        const k = knownFor(s, X).length > 0;
+        pick(`Does a remote already have ${q(X)}?`, [['no', {whoHas: 'none'}, !k], ['yes, origin', {whoHas: 'origin', remotes: withOrigin(s)}, k]], ...(k ? ['NEW-10'] : []));
+        if (k) explainExists(branch, knownFor(s, X)[0], false, 'NEW-10');
+      }
+      base = resolveBase(s, from, fetch);
+    } else cur = s.head === 'main' ? 'main' : '';
+  }
+
+  const fetched = new Set();
+  let fr = '';
+  if (fetch) {
+    const rs = [];
+    let fid = 'NEW-42';
+    if (form === 'local') {
+      fid = 'NEW-41';
+      if (branch === X) pickUpstream(s, `What does ${q(X)} track? That's the remote to fetch.`, ...(xUp(s) ? ['NEW-41'] : ['NEW-5']));
+      const u = branch === X ? xUp(s) : null;
+      if (u) rs.push(u.r);
+    } else if (form === 'remote') {
+      fid = 'NEW-40';
+      rs.push(remote);
+    } else {
+      fr = fetchRemote(s);
+      pick('Which remote does <q>--fetch</q> contact?', [[fr ? fr + (defaultRemote(s) ? ' (checkout.defaultRemote)' : '') : 'origin', {remotes: withOrigin(s)}, !!fr],
+        ['none: several remotes, no origin, no default', {remotes: 'fu'}, s.remotes === 'fu'], ['none: this repo has no remotes', {remotes: 'none'}, s.remotes === 'none']], ...(fr ? ['NEW-42'] : ['NEW-45']));
+      const known = knownFor(s, branch);
+      if (!fr && !known.length) {
+        const lines = ['Error: no remote to fetch: set checkout.defaultRemote, or name the remote.'];
+        for (const r of remotesOf(s)) lines.push(`  gitwt new ${r}/${branch} --fetch`);
+        if (!remotesOf(s).length) lines.push('This repo has no remotes.');
+        lines.push(`Or without fetching: gitwt new ${branch}`);
+        die('NEW-45', lines);
+      }
+      if (fr) rs.push(fr);
+      rs.push(...known);
+      const bb = !from ? cur : base && base.kind === 'local' ? base.name : '';
+      if (bb) { const mu = mainUp(s); if (mu) rs.push(mu.r); }
+      if (base && base.kind === 'remote') rs.push(base.remote);
+    }
+    const uniq = [...new Set(rs)];
+    if (!uniq.length) note('Nothing to fetch for this branch.', fid);
+    uniq.forEach((r, i) => {
+      O(`Fetching '${r}'...`);
+      const html = `Fetch ${q(r)}: <q>git fetch --prune ${esc(r)}</q>.`, ids = [fid, ...(base && base.kind === 'remote' && r === base.remote ? ['NEW-43'] : [])];
+      if (i === 0) choose('do', html, [['it works', {fetchFails: false}, !s.fetchFails], ['it fails', {fetchFails: true}, s.fetchFails]], ...(s.fetchFails ? ['NEW-44'] : ids));
+      else act(html, ...ids);
+      if (s.fetchFails) {
+        G(`fatal: unable to access 'https://github.com/you/shop.git/': Could not resolve host: github.com`);
+        die('NEW-44', [`Error: couldn't fetch '${r}'; nothing was changed.`], 'The fetch failed: stop before anything else happens.');
+      }
+      fetched.add(r);
+      T.fetched = true;
+    });
+    if (base && (base.kind === 'tag' || base.kind === 'fetch-tag')) fetchBaseTag(s, fr, from, base, branch);
+  }
+
+  if (form === 'local') return newLocal(s, branch, fetch);
+  if (form === 'remote') return newRemote(s, remote, x, fetch, fetched);
+  return newBare(s, branch, fetch, fetched, cur, from, base);
+}
+
+function resolveBase(s, b, fetching) {
+  if (isLocal(s, b)) {
+    ask(`Is <q>--from ${esc(b)}</q> a local branch?`, 'yes', 'NEW-28');
+    return {kind: 'local', name: b};
+  }
+  const sp = splitRemote(s, b);
+  if (sp) {
+    if (sp.rest === 'HEAD') die('NEW-24', [`Error: '${b}' isn't a branch. Name the branch: --from ${sp.r}/<branch>`]);
+    const known = sp.rest === 'main';
+    ask(`Is <q>--from ${esc(b)}</q> a remote branch?`, known ? 'yes' : fetching ? 'not as of your last fetch; the fetch will tell' : 'not as of your last fetch', known ? 'NEW-29' : fetching ? 'NEW-36' : 'NEW-31a');
+    if (!fetching && !known) die('NEW-31a', [`Error: '${sp.rest}' is not on '${sp.r}' as of your last fetch.`, 'To fetch first: add --fetch']);
+    return {kind: 'remote', name: b, remote: sp.r, rest: sp.rest, known};
+  }
+  if (b === 'v1.2') { ask(`Is <q>--from ${esc(b)}</q> a branch?`, "no; it's a tag", 'NEW-30'); return {kind: 'tag', name: b}; }
+  if (b === '3f9c2ab') { ask(`Is <q>--from ${esc(b)}</q> a branch or a tag?`, "no; it's a commit", 'NEW-30'); return {kind: 'commit', name: b}; }
+  const on = knownFor(s, b);
+  if (on.length) {
+    ask(`Is <q>--from ${esc(b)}</q> a branch, tag or commit here?`, `no, but ${on[0]} has a branch ${b}`, fetching ? 'NEW-38' : 'NEW-31');
+    die(fetching ? ['NEW-38', 'ALL-12'] : 'NEW-31', [`Error: there's no local branch '${b}'; '${on[0]}' has one.`, ...on.map(r => `To start from it: --from ${r}/${b}${fetching ? ' --fetch' : ''}`)],
+      fetching ? "Fail before fetching: a fetch can't change this." : undefined);
+  }
+  if (fetching) {
+    ask(`Is <q>--from ${esc(b)}</q> a branch, tag or commit here?`, 'no; it may be a tag on the remote', 'NEW-37');
+    return {kind: 'fetch-tag', name: b};
+  }
+  ask(`Is <q>--from ${esc(b)}</q> a branch, remote branch, tag or commit?`, 'none of them', 'NEW-31');
+  die('NEW-31', [`Error: --from '${b}': no branch, remote branch, tag or commit by that name.`]);
+}
+
+function fetchBaseTag(s, fr, from, base, branch) {
+  const had = base.kind === 'tag';
+  let rc = 2;
+  if (fr) {
+    if (from === 'v1.2') {
+      pick(`Fetch tag ${q(from)} by name from ${q(fr)}, since a plain fetch can miss it. Is the remote's the same as yours?`,
+        [['yes', {tagR: 'same'}, s.tagR === 'same'], ['no, it differs', {tagR: 'differs'}, s.tagR === 'differs'], ["the remote doesn't have it", {tagR: 'missing'}, s.tagR === 'missing']], 'NEW-37');
+      rc = {same: 0, differs: 1, missing: 2}[s.tagR];
+    } else ask(`Fetch tag ${q(from)} by name from ${q(fr)}. Does the remote have it?`, 'no', 'NEW-37');
+    if (rc === 1) die('NEW-37', [`Error: tag '${from}' on '${fr}' differs from yours.`, `To take the remote's: git fetch ${fr} --force tag ${from}`, `To keep yours: gitwt new ${branch} --from ${from}`]);
+  }
+  if (rc === 2) {
+    if (!had) die('NEW-31', [`Error: --from '${from}': no branch, remote branch, tag or commit by that name${fr ? `, here or on '${fr}'` : ''}.`]);
+    E(fr ? `Note: '${fr}' doesn't have tag '${from}'; using yours.` : `Note: no remote to fetch tag '${from}' from; using yours.`);
+    note("The remote doesn't have it: use yours, and say so.", 'NEW-37');
+  }
+  base.kind = 'tag';
+}
+
+function explainExists(branch, remote, fetched, id) {
+  die(id, [`Error: '${branch}' already exists on '${remote}', and --from is only for new branches.`,
+    `To work on it: gitwt new ${branch}. For a new branch, pick another name.`, fetched ? '' : 'If it was deleted there, add --fetch to refresh.']);
+}
+
+function newLocal(s, branch, fetch) {
+  if (fetch) {
+    const u = branch === X ? xUp(s) : null;
+    if (u && s.up === 'same') {
+      pick(`Is ${q(u.name)} still there after the fetch?`, [['yes', {whoHas: u.r}, u.exists], ['no, it was deleted on the remote', {whoHas: 'none'}, !u.exists]], u.exists ? 'NEW-4' : 'NEW-4a');
+    } else if (u) ask(`Is ${q(u.name)} still there after the fetch?`, 'yes', 'NEW-4');
+    if (u && u.exists) return matchRemote(s, branch, u.name, false, true);
+    if (u) E(`Note: '${u.name}' no longer exists; using your local '${branch}'.`);
+    else {
+      if (branch !== X) ask(`Does ${q(branch)} track a remote branch?`, 'no', 'NEW-5');
+      E(`Note: '${branch}' has no remote upstream, so nothing was fetched.`);
+      note('Nothing to bring up to date; say so.', 'NEW-5');
+      const r = knownFor(s, branch)[0];
+      if (r) E(`To track it: git branch -u ${r}/${branch} ${branch}`);
+    }
+  }
+  if (branch !== X) { ask('Does it have a worktree?', 'no', 'NEW-3'); return newExisting(s, branch, false, '', '', false); }
+  pickWorktree(s, {wt: 'NEW-1', stale: 'NEW-2', nowt: 'NEW-3'}[s.xs]);
+  if (s.xs === 'wt') return switchTo(branch);
+  newExisting(s, branch, false, '', '', s.xs === 'stale');
+}
+
+function newRemote(s, remote, x, fetch, fetched) {
+  const rname = remote + '/' + x, known = x === X && hasX(s, remote);
+  pick(`Is ${q(rname)} known${fetch ? ' after the fetch' : ', as of your last fetch'}?`, [['yes', {whoHas: s.whoHas === 'all' ? 'all' : remote}, known], ['no', {whoHas: 'none'}, !known]], known ? 'NEW-11' : fetch ? 'NEW-13' : 'NEW-12');
+  if (!known) die(fetch ? 'NEW-13' : 'NEW-12', fetch ? [`Error: '${remote}' has no branch '${x}'.`] : [`Error: '${x}' is not on '${remote}' as of your last fetch.`, `To fetch first: gitwt new ${rname} --fetch`]);
+  pick(`Do you have a local ${q(x)}?`, [['no', {xs: 'none'}, s.xs === 'none'], ['yes', {xs: xsKeep(s)}, s.xs !== 'none']], ...(s.xs === 'none' ? ['NEW-11'] : []));
+  if (s.xs === 'none') return track(s, x, rname, !fetched.has(remote), 'NEW-11');
+  const up = s.up === 'same' || s.up === 'other' ? (xUp(s) || {}).name : s.up === 'local' ? 'main' : '';
+  pickUpstream(s, `What does your ${q(x)} track?`, ...(up && up !== rname ? ['NEW-18'] : up ? [] : ['NEW-19']));
+  if (up && up !== rname) die('NEW-18', [`Error: your '${x}' tracks ${s.up === 'local' ? "your local 'main'" : `'${up}'`}, not '${rname}'.`, `For your local '${x}': gitwt new ${x}`]);
+  matchRemote(s, x, rname, !up, false);
+}
+
+function matchRemote(s, branch, rname, setUp, viaFetch) {
+  const v = s.vs;
+  pick(`How does ${q(branch)} compare with ${q(rname)}?`, VS.map(([l, k]) => [l, {vs: k}, v === k]),
+    viaFetch ? 'NEW-4' : {same: 'NEW-14', behind: 'NEW-15', ahead: 'NEW-17a', diverged: 'NEW-17b'}[v]);
+  if (v === 'diverged') die(viaFetch ? ['NEW-4', 'NEW-17b'] : 'NEW-17b', [`Error: '${branch}' and '${rname}' have diverged (2 and 3 commits).`, `For your local '${branch}': gitwt new ${branch}`, `For '${rname}' on a new branch: gitwt new <name> --from ${rname}`]);
+  const live = s.xs === 'wt', stale = s.xs === 'stale';
+  pickWorktree(s, live ? (v === 'behind' ? 'NEW-16' : 'NEW-1') : stale ? 'NEW-20' : 'NEW-3');
+  if (v === 'behind' && live) die(viaFetch ? ['NEW-4', 'NEW-16'] : 'NEW-16', [`Error: '${branch}' is checked out at ${WT}, 3 commit(s) behind '${rname}'.`, `To update it there: git -C ${WT} merge --ff-only ${rname}`], "It's checked out: fail rather than move it under you.");
+  let n = v === 'ahead' ? `Note: '${branch}' is 2 commit(s) ahead of '${rname}'; using your local '${branch}'.` : '';
+  if (live) {
+    if (n) O(n);
+    if (setUp) { O(`'${branch}' now tracks '${rname}'.`); act(`Make ${q(branch)} track ${q(rname)}.`, 'NEW-19'); }
+    return switchTo(branch);
+  }
+  if (v === 'behind') n = `Fast-forwarded '${branch}' by 3 commit(s) to '${rname}'.`;
+  newExisting(s, branch, v === 'behind', n, setUp ? rname : '', stale);
+}
+
+function newPath(s, branch) {
+  const p = WTS + '/' + slug(branch);
+  pick(`Work out the folder from <code>gitwt.path</code>: ${q(p)}. Is it free?`, [['yes', {taken: false, badPath: false}, !s.taken && !s.badPath],
+    ['no, a folder is already there', {taken: true, badPath: false}, s.taken && !s.badPath], ['gitwt.path is invalid', {badPath: true, taken: false}, s.badPath]],
+    s.badPath ? 'NEW-48' : 'NEW-47');
+  if (s.badPath) die('NEW-48', ["Error: gitwt.path can't use shell variables such as $HOME: '$HOME/wt/{slug}'. Use ~ for your home folder, or write the full path."], 'Fail before anything is created.');
+  if (s.taken) die('NEW-47', [`Error: worktree path already exists: ${p}`, "It isn't a worktree of this repo.", "Tip: move it out of the way, or run 'gitwt list' to see all registered worktrees."]);
+  return p;
+}
+
+const addWorks = (s, html, ...ids) => choose('do', html, [['git adds it', {addFails: false}, !s.addFails], ['git fails', {addFails: true}, s.addFails]], ...ids);
+
+function newExisting(s, branch, ff, n, upstream, stale) {
+  if (stale) {
+    pick('Is that old record locked?', yesNo('locked', s.locked), ...(s.locked ? ['NEW-2', 'RM-13'] : []));
+    if (s.locked) die(['NEW-2', 'RM-13'], [`Error: '${branch}' has a worktree record whose folder is gone, but it's locked: ${WT}`, `If the lock is no longer needed: git worktree unlock ${WT}`]);
+  }
+  const p = newPath(s, branch);
+  if (stale) {
+    O(`'${branch}' had a worktree whose folder is gone; dropped that record: ${WT}`);
+    act('Drop the old record, now that the new folder is known to be free.', 'NEW-2');
+  }
+  if (ff) act(`Fast-forward ${q(branch)}.`, 'NEW-15');
+  O(`Creating a worktree for '${branch}' at: ${p}`);
+  addWorks(s, `Add the worktree: <q>git worktree add ${esc(p)} ${esc(branch)}</q>.`, ...(s.addFails ? (ff ? ['NEW-15'] : []) : ['NEW-3']));
+  if (s.addFails) {
+    G(`fatal: could not create leading directories of '${p}/.git': Permission denied`);
+    die(ff ? 'NEW-15' : [], [], ff ? `Adding failed: put ${q(branch)} back where it was, and fail.` : "Adding failed: fail, with git's reason.");
+  }
+  G(`Preparing worktree (checking out '${branch}')`);
+  G('HEAD is now at 9e1d4c2 Add the login form');
+  if (n) O(n);
+  if (upstream) { O(`'${branch}' now tracks '${upstream}'.`); act(`Make ${q(branch)} track ${q(upstream)}.`, 'NEW-19'); }
+  finish(s, p);
+}
+
+function track(s, branch, rname, old, id) {
+  const p = newPath(s, branch);
+  O(`Creating '${branch}' tracking '${rname}'${old ? ' (as of your last fetch)' : ''} at: ${p}`);
+  addNew(s, branch, p, `Create ${q(branch)} from ${q(rname)}, tracking it, in a new worktree.`, id);
+  finish(s, p);
+}
+
+function newBare(s, branch, fetch, fetched, cur, from, base) {
+  const known = knownFor(s, branch);
+  const html = `Does a known remote branch have the name ${q(branch)}${fetch ? ', after the fetch' : ''}?`;
+  if (branch === X && from && !fetch) {
+    // Already asked before anything else, as "Does a remote already have it?"
+  } else if (branch === X) {
+    const rs = remotesOf(s), one = known.length === 1 ? known[0] : rs.includes('origin') ? 'origin' : rs[0] || 'origin', many = rs.length > 1 ? rs : ['origin', 'upstream'];
+    pick(html, [['no', {whoHas: 'none'}, known.length === 0], ['yes, ' + one, {whoHas: one, remotes: rs.length ? s.remotes : 'o'}, known.length === 1],
+      ['yes, ' + many.join(' and '), {whoHas: 'all', remotes: rs.length > 1 ? s.remotes : 'ou'}, known.length > 1]], ...(known.length ? [fetch ? 'NEW-32' : 'NEW-7'] : []));
+  } else ask(html, 'no');
+  if (known.length) {
+    if (from) explainExists(branch, known[0], fetch, fetch ? 'NEW-39' : 'NEW-10');
+    let pickR = known[0], id = fetch ? 'NEW-32' : 'NEW-7';
+    if (known.length > 1) {
+      const d = defaultRemote(s);
+      pick('Several remotes have it. Is <code>checkout.defaultRemote</code> one of them?', [['no', {remotes: d ? 'ou' : s.remotes}, !d], ['yes, upstream', {remotes: 'oud'}, !!d]], d ? 'NEW-8' : 'NEW-9');
+      if (!d) die('NEW-9', [`Error: '${branch}' is on several remotes: ${known.join(' ')}. Pick one:`, ...known.map(r => `  gitwt new ${r}/${branch}`)], 'Fail rather than guess which remote.');
+      pickR = d; id = 'NEW-8';
+    }
+    return track(s, branch, pickR + '/' + branch, !fetched.has(pickR), id);
+  }
+  // A new branch
+  let name, id;
+  if (from) {
+    if (base.kind === 'remote' && !base.known) die('NEW-36', [`Error: '${base.remote}' has no branch '${base.rest}'.`]);
+    name = base.name;
+    id = {local: 'NEW-28', remote: fetch ? 'NEW-36' : 'NEW-29', tag: fetch ? 'NEW-37' : 'NEW-30', commit: 'NEW-30'}[base.kind];
+    if (fetch && base.kind === 'local') { name = fetchedBase(s, base.name, branch); id = 'NEW-33'; }
+  } else {
+    pick('Which branch is checked out where you run it? The new branch starts there.', [['main', {head: 'main'}, !!cur], ['none: a detached HEAD', {head: 'detached'}, !cur]],
+      cur ? (fetch ? 'NEW-33' : branch.includes('/') ? 'NEW-27' : 'NEW-25') : 'NEW-26');
+    if (!cur) die('NEW-26', ["Error: no current branch to start from (you're on a detached HEAD).", `To start from a branch or commit: gitwt new ${branch} --from <branch or commit>`]);
+    name = cur; id = branch.includes('/') ? 'NEW-27' : 'NEW-25';
+    if (fetch) { name = fetchedBase(s, cur, branch); id = 'NEW-33'; }
+  }
+  const p = newPath(s, branch);
+  O(`Creating new branch '${branch}' from '${name}' at: ${p}`);
+  addNew(s, branch, p, `Create the new branch ${q(branch)} from ${q(name)}, with no upstream, in a new worktree.`, id);
+  finish(s, p);
+}
+
+function fetchedBase(s, bb, branch) {
+  const r = remotesOf(s)[0];
+  if (!r) {
+    ask(`Does ${q(bb)} track a remote branch?`, 'no', 'NEW-35');
+    E(`Note: '${bb}' has no remote upstream; starting from your local '${bb}'.`);
+    return bb;
+  }
+  const mu = r + '/main', b = s.baseUp;
+  pick(`How does ${q(bb)} compare with its upstream ${q(mu)}, as just fetched?`, [['the same commit', 'same'], ['4 commits behind', 'behind'], ['1 commit ahead', 'ahead'], ['diverged: 1 ahead, 4 behind', 'diverged'],
+    [`${bb} has no upstream`, 'none'], [`${mu} was deleted`, 'gone']].map(([l, k]) => [l, {baseUp: k}, b === k]), {diverged: 'NEW-34', none: 'NEW-35', gone: 'NEW-35'}[b] || 'NEW-33');
+  if (b === 'none') { E(`Note: '${bb}' has no remote upstream; starting from your local '${bb}'.`); return bb; }
+  if (b === 'gone') { E(`Note: '${mu}' no longer exists; starting from your local '${bb}'.`); return bb; }
+  if (b === 'diverged') die('NEW-34', [`Error: '${bb}' and '${mu}' have diverged (1 and 4 commits).`, `To start from '${mu}': gitwt new ${branch} --from ${mu}`, `To start from your '${bb}': gitwt new ${branch} --from ${bb}`]);
+  if (b === 'behind') { O(`'${bb}' is 4 commit(s) behind '${mu}'; starting from '${mu}'.`); return mu; }
+  O(`Starting from '${bb}', which has everything in '${mu}'.`);
+  return bb;
+}
+
+function addNew(s, branch, p, html, id) {
+  G(`Preparing worktree (new branch '${branch}')`);
+  addWorks(s, html, ...(s.addFails ? ['NEW-50'] : [id]));
+  if (s.addFails) {
+    G(`fatal: could not create leading directories of '${p}/.git': Permission denied`);
+    die('NEW-50', [], `Adding failed after git made ${q(branch)}: delete that branch, and fail.`);
+  }
+  G('HEAD is now at 9e1d4c2 Add the login form');
+}
+
+const SETUP = [['nothing', 'none'], ['.worktreeinclude lists .env', 'include'], [".worktreeinclude, but a file can't be copied", 'includeFail'],
+  ['an unapproved setup script; you answer y', 'ask'], ['an unapproved setup script; no terminal to ask in', 'notty'], ['an approved setup script that fails', 'fails']];
+function finish(s, p) {
+  const sc = '.gitwt/post-create';
+  pick('Set it up. What does the repo have for new worktrees?', SETUP.map(([l, k]) => [l, {setup: k}, s.setup === k]),
+    ...({none: [], include: ['SETUP-1'], includeFail: ['SETUP-1'], ask: ['SETUP-2'], notty: ['SETUP-3'], fails: ['SETUP-4']}[s.setup]));
+  if (s.setup === 'include') O('Copied 1 file(s) listed in .worktreeinclude.');
+  if (s.setup === 'includeFail') {
+    E("Warning: could not copy '.env.local'.");
+    O('Copied 1 file(s) listed in .worktreeinclude.');
+    E("Error: worktree added, but 1 file(s) listed in .worktreeinclude weren't copied.");
+    note("Keep the worktree, carry on, and exit 1 at the end.", 'SETUP-1');
+    T.code = 1; T.kept = "The worktree is kept; exit 1 says a file wasn't copied.";
+  }
+  if (s.setup === 'ask') {
+    O(`This repo has a setup script that hasn't been approved: ${p}/${sc}`);
+    T.lines.push(['o', "Review it first if you're unsure. Run it now and whenever it's unchanged? [y/N] y"]);
+    O(`Running ${sc}...`);
+    G("(the script's own output)");
+  }
+  if (s.setup === 'notty') {
+    E(`Note: ${sc} is not approved, so it was skipped.`);
+    E('To approve this version: git config gitwt.postCreateApproved 8c3e1f0d2b7a49e6c5f4a3b2c1d0e9f8a7b6c5d4');
+    E(`To run it by hand: (cd ${p} && ./${sc})`);
+  }
+  if (s.setup === 'fails') {
+    O(`Running ${sc}...`);
+    E(`Warning: ${sc} failed. The worktree was still created.`);
+    note('Keep the worktree, switch to it, exit 1.', 'SETUP-4');
+    T.code = 1; T.kept = 'The worktree is kept; exit 1 says setup failed.';
+  }
+  O('Done! Switching into it now...');
+  act('Switch into the new worktree.', 'NEW-51');
+  T.cwd = p;
+}
+
+function switchTo(branch) {
+  O(`'${branch}' already has a worktree — switching to it: ${WT}`);
+  act('Switch to it.', 'NEW-1');
+  T.cwd = WT;
+}
+
+// MARK: naming a worktree: <target>
+function rowsOf(s) {
+  const rows = [{label: 'main', path: MAIN, kind: 'branch', branch: 'main', locked: false}];
+  if (s.xs === 'wt') rows.push({label: X, path: WT, kind: 'branch', branch: X, locked: s.locked});
+  if (s.xs === 'stale') rows.push({label: '(stale)', path: WT, kind: 'stale', branch: X, locked: s.locked});
+  rows.push({label: '(detached:3f9c2ab)', path: HOT, kind: 'detached', branch: '', locked: false});
+  return rows;
+}
+// Patches that keep "you're inside feature/login's worktree" true only while it exists
+const xsPatch = (s, xs) => xs === 'wt' ? {xs} : {xs, cwd: s.cwd === 'top' || s.cwd === 'sub' ? 'main' : s.cwd};
+function pickXWorktree(s) {
+  pick(`Does branch ${q(X)} have a worktree?`, [['yes', xsPatch(s, 'wt'), s.xs === 'wt'], ['yes, but its folder is gone', xsPatch(s, 'stale'), s.xs === 'stale'],
+    ["no; it's a local branch without one", xsPatch(s, 'nowt'), s.xs === 'nowt'], ["no; there's no local feature/login", xsPatch(s, 'none'), s.xs === 'none']],
+    {wt: 'TGT-1', stale: 'TGT-10', nowt: 'TGT-6', none: 'TGT-7'}[s.xs]);
+}
+
+function resolve(s, cmd, t, asked) {
+  const rows = rowsOf(s);
+  let row;
+  if (isPath(t)) {
+    ask(`Is ${q(t)} a path?`, 'yes: it starts with ' + (t.startsWith('~') ? '~' : t.startsWith('/') ? '/' : t.split('/')[0] + '/'), cmd === 'switch' ? 'TGT-4' : 'TGT-2');
+    if (cmd === 'switch') die(['TGT-4', 'SW-2'], [`Error: switch takes a branch; to go to a folder, use: cd ${t}`]);
+    if (t === WT) {
+      pick("Is it a worktree's top folder?", [["yes, feature/login's", xsPatch(s, 'wt'), s.xs === 'wt'], ['yes, but its folder is gone', xsPatch(s, 'stale'), s.xs === 'stale'],
+        ['no, no worktree is there', xsPatch(s, 'nowt'), s.xs === 'nowt' || s.xs === 'none']], s.xs === 'wt' || s.xs === 'stale' ? 'TGT-2' : 'TGT-5');
+    } else if (t === WT + '/src') {
+      pick("Is it a worktree's top folder?", [["no, it's inside feature/login's", xsPatch(s, 'wt'), s.xs === 'wt'], ['no, and not inside one', xsPatch(s, 'nowt'), s.xs !== 'wt']], s.xs === 'wt' ? 'TGT-3' : 'TGT-5');
+    }
+    row = rows.find(r => r.path === t);
+    if (!row) {
+      const inside = rows.filter(r => r.kind !== 'stale' && t.startsWith(r.path + '/')).sort((a, b) => b.path.length - a.path.length)[0];
+      if (t !== WT && t !== WT + '/src') ask("Is it a worktree's top folder?", inside ? `no, it's inside ${inside.path}` : 'no, and not inside one', inside ? 'TGT-3' : 'TGT-5');
+      if (inside) die('TGT-3', [`Error: ${t} is inside a worktree, not its top folder: ${inside.path}`, `To ${cmd} the whole worktree: gitwt ${cmd} ${inside.path}`]);
+      die('TGT-5', [`Error: not a worktree of this repo: ${t}`, 'To see them all: gitwt list']);
+    }
+    if (t !== WT) ask("Is it a worktree's top folder?", row.kind === 'detached' ? 'yes, a detached one' : `yes, ${row.branch}'s`, 'TGT-2');
+  } else {
+    ask(`Is ${q(t)} a path?`, "no, so it's a branch name", 'TGT-1');
+    if (t === X && !asked) pickXWorktree(s);
+    row = rows.find(r => (r.kind === 'branch' || r.kind === 'stale') && r.branch === t);
+    if (!row) noWorktree(s, cmd, t, rows);
+    if (t !== X) ask(`Does branch ${q(t)} have a worktree?`, 'yes', 'TGT-1');
+  }
+  if (row.kind === 'stale' && cmd !== 'remove') die('TGT-10', [`Error: the worktree's folder is gone: ${row.path}`, `To drop that record: gitwt remove ${row.branch || row.path}`]);
+  return {...row, main: row.path === MAIN};
+}
+
+function noWorktree(s, cmd, t, rows) {
+  if (t === '(detached:3f9c2ab)') {
+    ask(`Is ${q(t)} the label <code>gitwt list</code> shows for a detached worktree?`, 'yes', 'TGT-11');
+    die('TGT-11', [`Error: '${t}' is the label 'gitwt list' shows for a detached worktree, not its name.`, cmd === 'switch' ? `To go there: cd ${HOT}` : `To name it by its path: gitwt ${cmd} ${HOT}`]);
+  }
+  if (isLocal(s, t)) die('TGT-6', [`Error: '${t}' has no worktree.`, cmd === 'remove' ? `To delete the branch: gitwt remove ${t} --branch` : `To make one: gitwt new ${t}`]);
+  const sp = splitRemote(s, t);
+  if (sp && sp.rest) {
+    ask(`Does ${q(t)} start with a remote's name?`, `yes, ${sp.r}`, 'TGT-8');
+    const has = rows.some(r => r.kind === 'branch' && r.branch === sp.rest);
+    pick(`Does your local ${q(sp.rest)} have a worktree?`, [['yes', xsPatch(s, 'wt'), has], ['no', xsPatch(s, 'nowt'), !has]], 'TGT-8');
+    die(cmd === 'switch' ? ['TGT-8', 'SW-6'] : 'TGT-8', [`Error: '${t}' names a branch on '${sp.r}', and worktrees hold local branches.`,
+      has ? `For your local '${sp.rest}': gitwt ${cmd} ${sp.rest}` : cmd === 'switch' ? `To make a worktree for it: gitwt new ${t}` : '']);
+  }
+  if (t === X) {
+    const k = knownFor(s, X).length > 0;
+    pick('Does a remote have it?', [['yes, origin', {whoHas: 'origin'}, k], ['no', {whoHas: 'none'}, !k]], k ? 'TGT-7' : 'TGT-9');
+    if (k) die('TGT-7', [`Error: '${t}' isn't a local branch, so it has no worktree; it's only on a remote.`, cmd === 'switch' ? `To work on it: gitwt new ${t}` : '']);
+  }
+  const byRel = rows.find(r => r.path.replace('~/code/', '') === t.replace(/\/$/, ''));
+  if (byRel) {
+    ask(`Is ${q(t)} the PATH <code>gitwt list</code> shows for a worktree?`, 'yes', 'TGT-9');
+    die('TGT-9', [`Error: no branch named '${t}'. It's the path 'gitwt list' shows for: ${byRel.path}`, cmd === 'switch' ? `To go there: cd ${byRel.path}` : `To name it by its path: gitwt ${cmd} ${byRel.path}`]);
+  }
+  if (t !== X) ask(`Is ${q(t)} a branch or a worktree?`, 'neither', 'TGT-9');
+  die('TGT-9', [`Error: no branch or worktree named '${t}'.`, 'To see them all: gitwt list']);
+}
+
+// The checks on feature/login's own worktree that remove and move both make
+function pickLocked(s, row, id) {
+  if (row.path !== WT) return;
+  pick('Is it locked?', yesNo('locked', s.locked), ...(s.locked ? [id] : []));
+}
+function pickNested(s, row, id) {
+  if (row.path !== WT || row.kind === 'stale') return;
+  pick('Is another worktree inside its folder?', yesNo('nested', s.nested), ...(s.nested ? [id] : []));
+}
+const NESTED = WT + '/.scratch/spike';
+
+// MARK: gitwt switch
+function cmdSwitch(s, pos) {
+  const t = pos[0];
+  if (!t) usageError('switch', 'gitwt switch needs a branch.', 'SW-5');
+  requireRepo(s);
+  const row = resolve(s, 'switch', t);
+  const cwd = T.cwd;
+  if (cwd === row.path) {
+    ask('Are you already at its top folder?', 'yes', 'SW-3');
+    O(`Already at ${row.path}`);
+    act('Stay where you are.', 'SW-3');
+    return;
+  }
+  ask('Are you already at its top folder?', cwd.startsWith(row.path + '/') ? 'no, in a folder inside it' : 'no', cwd.startsWith(row.path + '/') ? 'SW-4' : 'SW-1');
+  O(`Switching to worktree: ${row.path}`);
+  act(`<q>cd</q> into ${q(row.path)}.`, 'SW-1');
+  T.cwd = row.path;
+}
+
+// MARK: gitwt remove
+const FILES = [['no', 'clean'], ["only ignored files that .worktreeinclude doesn't list", 'ignored'], ['yes: uncommitted changes', 'dirty'],
+  ['yes: .env, listed in .worktreeinclude, was changed here', 'envChanged'], ['yes: .env.local, listed in .worktreeinclude, is only here', 'envOnly'], ['yes: initialised submodules', 'subm']];
+function cmdRemove(s, pos, opts) {
+  const t = pos[0], delBranch = !!opts.branch, force = !!opts.force;
+  if (!t) usageError('remove', "gitwt remove needs a branch or a worktree's path.", 'ALL-8');
+  requireRepo(s);
+  let row, asked = false;
+  if (delBranch && t === X) {
+    ask(`Is ${q(t)} a path?`, "no, so it's a branch name", 'TGT-1');
+    pickXWorktree(s);
+    asked = true;
+  }
+  if (delBranch && t === X && s.xs === 'nowt') {
+    note('With <q>--branch</q>, a branch with no worktree is simply deleted.', 'RM-16');
+    row = {kind: 'none', branch: t};
+  } else {
+    row = asked ? resolveAsked(s, t) : resolve(s, 'remove', t);
+    if (row.main) { ask('Is it the main repo?', 'yes', 'RM-7'); die('RM-7', ["Error: that's the main repo, which can't be removed."]); }
+    if (delBranch && !row.branch) die('RM-11', ["Error: that worktree has a detached HEAD, so there's no branch to delete.", `To remove the worktree: gitwt remove ${row.path}`]);
+    pickLocked(s, row, row.kind === 'stale' ? 'RM-13' : 'RM-6');
+    if (row.locked) die(row.kind === 'stale' ? ['RM-13', 'RM-6'] : 'RM-6', [`Error: that worktree is locked, so gitwt won't remove it: ${row.path}`, `If the lock is no longer needed: git worktree unlock ${row.path}`], force ? "<q>--force</q> doesn't unlock it: fail." : undefined);
+    pickNested(s, row, 'RM-17');
+    if (s.nested && row.path === WT && row.kind !== 'stale') die('RM-17', [`Error: another worktree is inside this one, and would be deleted with it: ${NESTED}`, `Move it out first: gitwt move ${NESTED} <new path>`, `Or remove it: gitwt remove ${NESTED}`], 'Fail, even with <q>--force</q>.');
+  }
+
+  let lost = 0, vs = '';
+  if (delBranch) {
+    const b = row.branch;
+    [lost, vs] = {safe: [0, 'origin/' + b], unpushed: [2, 'origin/' + b], squash: [3, 'main'], unborn: [-1, 'main']}[s.commits];
+    pick(`Would deleting ${q(b)} lose commits?`, [[`no: all are in origin/${b}, its upstream`, 'safe'], [`yes: 2 aren't in origin/${b}`, 'unpushed'],
+      ["yes: it was squash-merged, so its 3 commits aren't in main", 'squash'], ["can't tell: main has no commits yet", 'unborn']].map(([l, k]) => [l, {commits: k}, s.commits === k]),
+      {safe: row.kind === 'none' ? 'RM-16' : 'RM-9', unpushed: 'RM-10', squash: 'RM-10', unborn: 'RM-10b'}[s.commits]);
+    if (lost !== 0 && !force) {
+      die(lost < 0 ? ['RM-10b', 'RM-10'] : 'RM-10', [lost < 0 ? `Error: can't tell whether deleting '${b}' would lose commits: '${vs}' has no commits yet to compare with.` : `Error: '${b}' has ${lost} commit(s) not in '${vs}', which deleting it would lose.`,
+        `To delete it anyway: gitwt remove ${t} --branch --force`, `To keep the branch: gitwt remove ${t}`], 'Fail before removing anything.');
+    }
+  }
+  if (row.kind === 'none') return deleteBranch(s, row.branch, lost, vs, false);
+  if (row.kind === 'stale') {
+    O(`Removed the record of a worktree whose folder was gone: ${row.path}`);
+    act("The folder is already gone: drop just git's record of it.", 'RM-12');
+    if (delBranch) deleteBranch(s, row.branch, lost, vs, true);
+    return;
+  }
+  if (!force) {
+    const p = row.path;
+    if (p === WT) pick('Would removing it lose files?', FILES.map(([l, k]) => [l, {files: k}, s.files === k]), {clean: 'RM-1', ignored: 'RM-1', dirty: 'RM-2', subm: 'RM-4', envChanged: 'RM-3', envOnly: 'RM-3'}[s.files]);
+    else ask('Would removing it lose files?', 'no', 'RM-1');
+    const f = p === WT ? s.files : 'clean';
+    if (f === 'dirty') die('RM-2', ['Error: that worktree has uncommitted changes or untracked files. Commit or stash them first.', `To remove it anyway: gitwt remove ${t} --force (this permanently discards them).`]);
+    if (f === 'subm') die('RM-4', ['Error: that worktree has initialised submodules, which would be deleted with it.', `To remove it anyway: gitwt remove ${t} --force`]);
+    if (f === 'envChanged') die('RM-3', ['Error: removing this worktree would lose files listed in .worktreeinclude.', "Changed here, so they differ from the main repo's copy. To compare:", `  diff ${MAIN}/.env ${p}/.env`, `To remove it anyway and lose them: gitwt remove ${t} --force`]);
+    if (f === 'envOnly') die('RM-3', ['Error: removing this worktree would lose files listed in .worktreeinclude.', 'Only in this worktree. To keep a copy in the main repo:', `  cp -p ${p}/.env.local ${MAIN}/.env.local`, `To remove it anyway and lose them: gitwt remove ${t} --force`]);
+    if (f === 'ignored') E('Note: also deleting ignored files: node_modules/, dist/');
+  } else {
+    act('<q>--force</q>: skip the checks for files that would be lost.', 'RM-5');
+  }
+  if (T.cwd === row.path || T.cwd.startsWith(row.path + '/')) {
+    O(`Currently inside worktree — returning to main repo: ${MAIN}`);
+    act("You're inside it: go to the main repo, now that removal goes ahead.", 'RM-8');
+    T.cwd = MAIN;
+  }
+  O(`Removing worktree: ${row.path}`);
+  O('Worktree removed.');
+  act(`Remove it: <q>git worktree remove${force ? ' --force' : ''} ${esc(row.path)}</q>.`, force ? 'RM-5' : 'RM-1');
+  if (delBranch) deleteBranch(s, row.branch, lost, vs, true);
+}
+// remove --branch feature/login already asked about the worktree
+function resolveAsked(s, t) {
+  const row = rowsOf(s).find(r => r.branch === t);
+  if (!row) noWorktree(s, 'remove', t, rowsOf(s));
+  return {...row, main: false};
+}
+
+function deleteBranch(s, b, lost, vs, hadWt) {
+  const id = lost > 0 ? 'RM-10a' : lost < 0 ? 'RM-10b' : hadWt ? 'RM-9' : 'RM-16';
+  choose('do', `Delete ${q(b)}.`, [['git deletes it', {delFails: false}, !s.delFails], ["git can't (a ref lock)", {delFails: true}, s.delFails]], s.delFails ? 'RM-14' : id);
+  if (s.delFails) {
+    const why = `Unable to create '${MAIN}/.git/refs/heads/${b}.lock': File exists.`;
+    die('RM-14', [hadWt ? `Error: worktree removed, but '${b}' was kept: ${why}` : `Error: couldn't delete '${b}': ${why}`], hadWt ? "Say the worktree is gone but the branch was kept, and exit 1." : undefined);
+  }
+  if (lost > 0) { O(`Branch '${b}' deleted, with ${lost} commit(s) not in '${vs}'.`); O(`To get it back: git branch ${b} 9e1d4c2`); note('Say what was lost and how to get it back.', 'RM-10a'); }
+  else if (lost < 0) { O(`Branch '${b}' deleted, without checking its commits against '${vs}'.`); O(`To get it back: git branch ${b} 9e1d4c2`); note("Say its commits weren't checked.", 'RM-10b'); }
+  else O(`Branch '${b}' deleted.`);
+}
+
+// MARK: gitwt move
+function cmdMove(s, pos) {
+  const t = pos[0], dest = pos[1] || '';
+  if (!t) usageError('move', "gitwt move needs a branch or a worktree's path.", 'ALL-8');
+  requireRepo(s);
+  const row = resolve(s, 'move', t);
+  if (row.main) { ask('Is it the main repo?', 'yes', 'MV-11'); die('MV-11', ["Error: that's the main repo, which can't be moved."]); }
+  if (!row.branch && !dest) die('MV-12', ["Error: that worktree has a detached HEAD, so there's no branch for gitwt.path to place.", `To move it: gitwt move ${row.path} <new path>`]);
+  const label = row.branch || row.path, base = row.path.split('/').pop();
+  let d, auto = false;
+  if (!dest) {
+    auto = true;
+    d = (s.gpath === 'default' ? WTS : '~/wt/shop') + '/' + slug(row.branch);
+    pick('No path given: where does <code>gitwt.path</code> put this branch?', [[WTS + '/' + slug(row.branch) + ' (the default)', {gpath: 'default'}, s.gpath === 'default'], ['~/wt/shop/' + slug(row.branch), {gpath: 'custom'}, s.gpath === 'custom']], 'MV-1');
+  } else if (dest === row.path) {
+    ask(`Is ${q(dest)} where it already is?`, 'yes', 'MV-4');
+  } else if (dest.endsWith('/')) {
+    d = dest + base;
+    ask(`Is ${q(dest)} an existing folder, or does it end in /?`, `yes: move it inside, as ${d}`, 'MV-2');
+  } else {
+    d = dest;
+    ask(`Is ${q(dest)} an existing folder, or does it end in /?`, 'no: move it to exactly that path', 'MV-3');
+  }
+  if (!d || d === row.path) {
+    O(`'${label}' is already at: ${row.path}`);
+    act("It's already there: change nothing.", 'MV-4');
+    return;
+  }
+  pickNested(s, row, 'MV-15');
+  if (s.nested && row.path === WT) die('MV-15', [`Error: another worktree is inside this one, and git would lose track of it: ${NESTED}`, `Move it out first: gitwt move ${NESTED} <new path>`, `Or remove it: gitwt remove ${NESTED}`]);
+  if (auto) pick(`Is ${q(d)} free?`, [['yes', {autoTaken: false}, !s.autoTaken], ['no, something is there', {autoTaken: true}, s.autoTaken]], ...(s.autoTaken ? ['MV-8'] : []));
+  const exists = (auto && s.autoTaken) || dest === '~/code/old/' || d === WT;
+  if (!auto) ask(`Is ${q(d)} free?`, exists ? 'no, something is there' : 'yes', ...(exists ? ['MV-8'] : []));
+  if (exists) die('MV-8', auto ? [`Error: worktree path already exists: ${d}`, "It isn't a worktree of this repo.", "Tip: move it out of the way, or run 'gitwt list' to see all registered worktrees."] : [`Error: destination already exists: ${d}`]);
+  if (dest === '~/notes.txt/login') { ask('Can a folder go there?', 'no: ~/notes.txt is a file', 'MV-9'); die('MV-9', [`Error: ~/notes.txt is a file, so it can't hold the destination: ${d}`]); }
+  if (d.startsWith(row.path + '/')) { ask('Is the destination inside the worktree itself?', 'yes', 'MV-9'); die('MV-9', [`Error: can't move a worktree into itself: ${d}`]); }
+  pickLocked(s, row, 'MV-10');
+  if (row.locked) die('MV-10', [`Error: '${label}' is locked, so git won't move it.`, `If the lock is no longer needed: git worktree unlock ${row.path}`, 'Then move it again.']);
+  if (d.startsWith('/Volumes/')) {
+    ask('Is the destination on the same drive?', 'no', 'MV-10');
+    die('MV-10', [`Error: ${d} is on a different drive, and git can only move a worktree within one drive.`, `Tip: push or commit your work, remove this worktree, then create it again there with: git worktree add ${d} ${row.branch || '3f9c2ab'}`]);
+  }
+  const parent = d.slice(0, d.lastIndexOf('/'));
+  if (dest === '~/code/wt/login' || (auto && s.gpath === 'custom')) act(`Create the missing parent folder ${q(parent)}.`, 'MV-3');
+  O(`Moving '${label}' to: ${d}`);
+  const subm = s.subm && row.path === WT;
+  if (row.path === WT) choose('do', `Move it: <q>git worktree move ${esc(row.path)} ${esc(d)}</q>.`, [['git moves it', {subm: false}, !s.subm], ['git refuses: it has submodules', {subm: true}, s.subm]], subm ? 'MV-10' : 'MV-3');
+  else act(`Move it: <q>git worktree move ${esc(row.path)} ${esc(d)}</q>.`, 'MV-3');
+  if (subm) {
+    G('fatal: working trees containing submodules cannot be moved or removed');
+    E(`Tip: git can't move a worktree that contains submodules. Push or commit your work, remove it, then create it again there with: git worktree add ${d} ${row.branch}`);
+    die(['MV-10', 'MV-13'], [], 'Remove the parent folders it created, and fail.');
+  }
+  if (T.cwd === row.path || T.cwd.startsWith(row.path + '/')) {
+    T.cwd = d + T.cwd.slice(row.path.length);
+    O(`You were inside it, so you're now at: ${T.cwd}`);
+    act('You were inside it: move with it, to the same folder inside.', 'MV-5');
+  }
+  if (d.startsWith(MAIN + '/')) {
+    const rel = d.slice(MAIN.length + 1);
+    E(`Note: ${rel} is inside the main repo and not ignored, so it shows as untracked there.`);
+    E(`To hide it on this machine, run in the main repo: echo '${rel.split('/')[0]}/' >> .git/info/exclude`);
+    note('It landed inside the main repo, where git would show it as untracked.', 'MV-7');
+  }
+  O('Done. Files are unchanged. Anything that saved the old full path may need recreating or');
+  O('restarting: virtualenvs, build caches, absolute symlinks, or programs still running there.');
+  note('Say that tools that saved the old path may need recreating.', 'MV-6');
+}
+
+// MARK: gitwt list
+function table(cols, cells, underline) {
+  const w = [];
+  cells.forEach((c, i) => { w[i % cols] = Math.max(w[i % cols] || 0, [...c].length); });
+  const out = [];
+  for (let r = 0; r < cells.length / cols; r++) {
+    let line = '', under = '';
+    for (let k = 0; k < cols; k++) {
+      const c = cells[r * cols + k], gap = k === 0 ? ' ' : '   ';
+      const rule = underline && r === 0 && c ? '-'.repeat(w[k]) : '';
+      if (k + 1 < cols) { line += c + ' '.repeat(w[k] - [...c].length) + gap; under += rule + ' '.repeat(w[k] - rule.length) + gap; }
+      else { line += c; under += rule; }
+    }
+    out.push(line.replace(/\s+$/, ''));
+    if (underline && r === 0) out.push(under.replace(/\s+$/, ''));
+  }
+  return out;
+}
+function cmdList(s, pos, opts) {
+  const long = opts.l || opts.long, short = opts.s || opts.short;
+  if (long && short) usageError('list', "-l and -s can't be used together; pick one.", 'LS-4');
+  if (s.cwd === 'norepo') { ask('Is this folder inside a git repo?', 'no', 'ALL-10'); die('ALL-10', ['Error: not inside a git repo.']); }
+  choose('do', "Read git's records of the worktrees: one <q>git worktree list</q>, no network. What do they say about feature/login?",
+    [['it has a worktree', {...xsPatch(s, 'wt'), locked: false}, s.xs === 'wt' && !s.locked], ['it has a locked worktree', {...xsPatch(s, 'wt'), locked: true}, s.xs === 'wt' && s.locked],
+      ["its worktree's folder is gone", {...xsPatch(s, 'stale'), locked: false}, s.xs === 'stale'], ['it has no worktree', xsPatch(s, 'nowt'), s.xs === 'nowt' || s.xs === 'none']],
+    {wt: s.locked ? 'LS-9' : 'LS-1', stale: 'LS-6'}[s.xs] || 'LS-1');
+  const rows = rowsOf(s), cur = T.cwd.startsWith(WT) ? WT : MAIN;
+  const rel = r => r.path.replace('~/code/', '');
+  const info = {[MAIN]: ['✓ clean', '✓ clean', '2 hours ago'], [WT]: ['2 ahead', '1 staged · 2 modified', '5 minutes ago'], [HOT]: ['-', '1 untracked', '3 days ago']};
+  const cells = [];
+  if (short) {
+    for (const r of rows) cells.push(r.path === cur ? '*' : ' ', r.label, rel(r));
+    for (const l of table(3, cells, false)) O(l);
+    act('Print branch and path only, with no header.', 'LS-3');
+  } else {
+    cells.push('', 'BRANCH', 'SYNC', ...(long ? ['CHANGES'] : []), 'LAST COMMIT', 'PATH', '');
+    for (const r of rows) {
+      const [sync, ch, age] = info[r.path];
+      cells.push(r.path === cur ? '*' : ' ', r.label, r.kind === 'branch' ? sync : '-', ...(long ? [r.kind === 'stale' ? '-' : ch] : []), age, rel(r), r.locked ? '(locked)' : '');
+    }
+    for (const l of table(long ? 7 : 6, cells, true)) O(l);
+    act(long ? "Add CHANGES, which reads every worktree's files." : "Print BRANCH, SYNC as of your last fetch, LAST COMMIT and PATH; <q>*</q> marks the one you're in.", long ? 'LS-2' : 'LS-1');
+  }
+  note('PATH is relative to the folder that holds the main repo; a detached worktree shows as <q>(detached:3f9c2ab)</q>.', 'LS-5', 'LS-7');
+  if (rows.some(r => r.kind === 'stale')) {
+    O('');
+    O("Tip: some worktrees' folders are gone. To drop their records:");
+    O('  gitwt remove ' + X);
+    note('End with a tip to drop the record of the one whose folder is gone.', 'LS-6');
+  }
+}
+
+// MARK: the page
+const S = {...D};
+let last = null, active = 0;
+
+function chip(k, opts, shown, off, sm) {
+  return `<label class="chip${off ? ' off' : ''}${sm ? ' sm' : ''}"><span>${esc(shown)}</span><select id="a-${k}" data-k="${k}" aria-label="${k}">${opts.map(o => `<option value="${esc(o[0])}"${o[0] === S[k] ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+}
+const tog = (k, flag) => `<button type="button" class="chip tog${S[k] ? '' : ' off'}" data-t="${k}" aria-pressed="${S[k]}">${S[k] ? '' : '+ '}${flag}</button>`;
+
+function renderTop() {
+  const c = canon(S.cmd);
+  const folders = FOLDERS.filter(f => IN_WT.includes(c) || f[0] === 'main' || f[0] === 'norepo');
+  const fl = folders.find(f => f[0] === S.cwd)[1];
+  document.getElementById('env').innerHTML = '<i></i><i></i><i></i>' + chip('sh', SHELLS, SHELLS.find(o => o[0] === S.sh)[1].split(' (')[0], false, true)
+    + chip('cwd', folders.map(f => [f[0], f[0] === 'norepo' ? f[1] : 'cd ' + f[1]]), fl, false, true) + '<span class="gap"></span><button id="copy" type="button">Copy command</button>';
+
+  let h = '<span class="p">$</span><span class="fixed">gitwt</span>' + chip('cmd', CMDS, S.cmd || '(nothing)', !S.cmd);
+  const tgts = c === 'switch' ? TARGETS.filter(o => !PATH_TARGETS.includes(o[0])) : TARGETS;
+  if (c === 'switch' && !tgts.some(o => o[0] === S.target)) S.target = 'feature/login';
+  if (c === 'new') h += chip('branch', ARGS.branch, S.branch || '<branch>', !S.branch) + chip('from', ARGS.from, S.from ? '--from ' + S.from : '+ --from', !S.from) + tog('fetch', '--fetch');
+  if (c === 'switch') h += chip('target', tgts, S.target || '<branch>', !S.target);
+  if (c === 'remove') h += chip('target', tgts, S.target || '<target>', !S.target) + tog('rbranch', '--branch') + tog('force', '--force');
+  if (c === 'move') h += chip('target', tgts, S.target || '<target>', !S.target) + chip('dest', ARGS.dest, S.dest || '+ path', !S.dest);
+  if (c === 'list') h += chip('lflag', ARGS.lflag, S.lflag || '+ flag', !S.lflag);
+  if (S.cmd === 'help') h += chip('topic', ARGS.topic, S.topic || '+ command', !S.topic);
+  if (c) h += chip('extra', ARGS.extra, S.extra ? EXTRA[S.extra].join(' ') : '+ more', !S.extra);
+  document.getElementById('cmdline').innerHTML = h;
+  document.getElementById('shname').textContent = S.sh === 'zsh' ? 'zsh' : 'bash';
+}
+
+const cmdText = () => ['gitwt', S.cmd, ...(canon(S.cmd) ? argvOf(S) : [])].filter(Boolean).join(' ');
+const mdInline = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+
+function render(r) {
+  const prompt = p => `<span class="p">${esc(p)} $</span>`;
+  let h = `${prompt(r.start)} ${esc(cmdText())}\n`;
+  for (const [k, t] of r.lines) h += k === 'o' ? esc(t) + '\n' : `<span class="${k}">${esc(t)}</span>\n`;
+  h += `${prompt(r.cwd)} <span class="x">echo $?  →  ${r.code}</span>`;
+  document.getElementById('out').innerHTML = h;
+
+  const ic = {q: '?', do: '→', note: 'i', fail: '✕'};
+  const idLinks = ids => ids.map(id => `<a class="id" href="#case-${id}" data-id="${id}">${id}</a>`).join('');
+  document.getElementById('steps').innerHTML = r.steps.map((st, si) => {
+    let a = '';
+    if (st.opts) a = `<div class="opts" role="group">${st.opts.map((o, oi) => `<button type="button" class="opt" data-s="${si}" data-o="${oi}" aria-pressed="${o.on}">${esc(o.l)}</button>`).join('')}</div>`;
+    else if (st.ans) a = `<div class="opts"><span class="ans">${esc(st.ans)}</span></div>`;
+    return `<li class="k-${st.k}"><span class="ic" aria-hidden="true">${ic[st.k]}</span><div class="st">${st.html}${idLinks(st.ids)}${a}</div></li>`;
+  }).join('');
+
+  const ids = [];
+  for (const st of r.steps) for (const id of st.ids) if (!ids.includes(id)) ids.push(id);
+  document.getElementById('cases').innerHTML = ids.map(id => (DATA.cases[id] || []).map(c => `<article class="case" id="case-${id}"><h3><span class="id">${id}</span><small>${mdInline(c.section)}</small></h3><dl>${c.cells.map(([hd, v]) => `<dt>${esc(hd)}</dt><dd>${mdInline(v || '')}</dd>`).join('')}</dl></article>`).join('')).join('');
+
+  const v = document.getElementById('verdict');
+  v.className = 'verdict' + (r.code ? ' bad' : '');
+  const say = r.kept || (r.code ? (r.fetched ? 'Fails. Only the fetch changed anything.' : 'Fails, and nothing changes.') : r.cwd !== r.start ? `Done. You're now in ${r.cwd}` : 'Done. You stay where you are.');
+  v.innerHTML = `<b>exit ${r.code}</b><span>${esc(say)}</span>`;
+}
+
+// Keep the repo consistent: only switch, remove, move and list run from feature/login's
+// worktree, and running from there means it has one
+const IN_WT = ['switch', 'remove', 'move', 'list'];
+function norm(s) {
+  if (s.cwd === 'top' || s.cwd === 'sub') {
+    if (!IN_WT.includes(canon(s.cmd))) s.cwd = 'main';
+    else if (s.xs !== 'wt') s.xs = 'wt';
+  }
+  return s;
+}
+function update(focus) {
+  norm(S);
+  renderTop();
+  last = run(S);
+  render(last);
+  for (const b of document.querySelectorAll('#ex button')) b.setAttribute('aria-pressed', b.dataset.i === String(active));
+  if (focus) { const el = document.querySelector(focus); if (el) el.focus({preventScroll: true}); }
+}
+
+const ex = document.getElementById('ex');
+ex.insertAdjacentHTML('beforeend', PRESETS.map(([n], i) => `<button type="button" data-i="${i}">${esc(n)}</button>`).join(''));
+ex.addEventListener('click', e => {
+  const b = e.target.closest('button[data-i]');
+  if (!b) return;
+  active = Number(b.dataset.i);
+  Object.assign(S, D, PRESETS[active][1]);
+  update();
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset && e.target.dataset.k;
+  if (!k) return;
+  S[k] = e.target.value;
+  active = -1;
+  update('#' + e.target.id);
+});
+document.addEventListener('click', e => {
+  const t = e.target.closest('button[data-t]');
+  if (t) { S[t.dataset.t] = !S[t.dataset.t]; active = -1; update(`button[data-t="${t.dataset.t}"]`); return; }
+  const o = e.target.closest('button.opt');
+  if (o) {
+    const si = o.dataset.s, oi = o.dataset.o, opt = last.steps[si].opts[oi];
+    if (opt.on) return;
+    Object.assign(S, opt.p);
+    active = -1;
+    update(`button.opt[data-s="${si}"][data-o="${oi}"]`);
+    return;
+  }
+  const a = e.target.closest('a.id');
+  if (a) {
+    e.preventDefault();
+    const el = document.getElementById('case-' + a.dataset.id);
+    if (!el) return;
+    el.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center'});
+    el.classList.add('hl');
+    setTimeout(() => el.classList.remove('hl'), 1600);
+    return;
+  }
+  if (e.target.id === 'copy') {
+    const b = e.target;
+    navigator.clipboard.writeText(cmdText()).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Copy failed'; });
+    setTimeout(() => { b.textContent = 'Copy command'; }, 1500);
+  }
+});
+
+Object.assign(S, D, PRESETS[0][1]);
+update();
+}
+</script>
+</body>
+</html>

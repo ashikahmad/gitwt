@@ -26,7 +26,7 @@ teardown() { teardown_repo; }
   assert_output --partial "feat"
 }
 
-@test "list: stale worktree shows (stale) and prune tip" {
+@test "LS-6: a stale worktree shows (stale), and a tip naming gitwt remove" {
   local wt_path="$TEST_WORK_DIR/worktrees/myrepo/feat"
   git worktree add -b feat "$wt_path" HEAD
   rm -rf "$wt_path"
@@ -34,7 +34,8 @@ teardown() { teardown_repo; }
   run "$GITWT_RUNNER" list
   assert_success
   assert_output --partial "(stale)"
-  assert_output --partial "prune"
+  assert_output --partial "  gitwt remove feat"
+  refute_output --partial "prune"
 }
 
 @test "list: detached HEAD worktree shows (detached:" {
@@ -54,7 +55,9 @@ teardown() { teardown_repo; }
   assert_output --partial "✓ clean"
 }
 
-# ── ls -s / --short ────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - ls -s / --short
+# -----------------------------------------------------------------------------
 
 @test "list -s: branch and path only, no header or status columns" {
   git worktree add -q -b feat "$TEST_WORK_DIR/worktrees/myrepo/feat" HEAD
@@ -88,7 +91,7 @@ teardown() { teardown_repo; }
   assert_line --regexp '^  main '
 }
 
-@test "list -s: shows detached and stale worktrees, with the prune tip" {
+@test "list -s: shows detached and stale worktrees, with the gitwt remove tip" {
   git worktree add -q --detach "$TEST_WORK_DIR/worktrees/myrepo/det" HEAD
   git worktree add -q -b gone "$TEST_WORK_DIR/worktrees/myrepo/gone" HEAD
   rm -rf "$TEST_WORK_DIR/worktrees/myrepo/gone"
@@ -97,7 +100,7 @@ teardown() { teardown_repo; }
   assert_success
   assert_line --regexp '^  \(detached:[0-9a-f]{7}\) +worktrees/myrepo/det$'
   assert_line --regexp '^  \(stale\) +worktrees/myrepo/gone$'
-  assert_output --partial "git worktree prune"
+  assert_output --partial "  gitwt remove gone"
 }
 
 @test "list -s: a worktree outside the repo's parent folder shows its full path" {
@@ -127,7 +130,9 @@ teardown() { teardown_repo; }
   assert_output --partial "unknown option '--bogus'"
 }
 
-# ── full table ─────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - full table
+# -----------------------------------------------------------------------------
 
 # Prints the character position where PATH starts on each table row (header and data),
 # counted in characters by bash, since some awks count bytes.
@@ -342,7 +347,9 @@ WRAP
   refute_output --partial "BRANCH"
 }
 
-# ── second review ──────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - second review
+# -----------------------------------------------------------------------------
 
 # Gives <branch> an upstream on a local bare remote, and puts it <n> commits ahead.
 with_upstream_ahead() {
@@ -410,4 +417,18 @@ with_upstream_ahead() {
   assert_success
   assert_line --regexp '^\* main +- +[0-9a-z ]+ ago +sha256repo$'
   assert_line --regexp '^  fresh +- +- +fresh$'
+}
+
+@test "LS-4: -l and -s together fail" {
+  run "$GITWT_RUNNER" ls -l -s
+  assert_failure 1
+  assert_output --partial "-l and -s can't be used together"
+}
+
+@test "LS-9: a locked worktree shows (locked)" {
+  git worktree add -q -b feat "$TEST_WORK_DIR/worktrees/myrepo/feat" HEAD
+  git worktree lock "$TEST_WORK_DIR/worktrees/myrepo/feat"
+  run "$GITWT_RUNNER" ls
+  assert_success
+  assert_output --partial "(locked)"
 }
