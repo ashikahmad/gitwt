@@ -8,6 +8,7 @@ on:
     paths:
       - 'site/**'
       - 'docs/**'
+      - 'lib/help.txt'
       - 'icon.svg'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -34,7 +35,7 @@ jobs:
           ruby-version: '3.3'
           bundler-cache: true
           working-directory: site
-      - name: Copy the usage guide and icon into the site
+      - name: Copy the usage guide and icon into the site, and build the playground
         run: ./prepare.sh .. .
       - name: Build
         run: bundle exec jekyll build -d _site
