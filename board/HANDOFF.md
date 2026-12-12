@@ -8,9 +8,9 @@ Written 2026-11-06, updated 2026-12-12 while preparing v0.3.0, so the next sessi
 |---|---|
 | Released | **v0.2.0** on `main` (`0e13fd4`, PR #6), tag `v0.2.0`, [GitHub release](https://github.com/ashikahmad/gitwt/releases/tag/v0.2.0) |
 | Site | https://ashikahmad.github.io/gitwt/ deployed from `main` by `.github/workflows/pages.yml` (first run succeeded) |
-| Next | **v0.3.0** on `impl/behaviour`: every command rewritten to the behaviour spec ([`docs/behaviour.md`](../docs/behaviour.md)), plus the site's [playground](https://ashikahmad.github.io/gitwt/playground/) (live after the release). Version already 0.3.0 in `gitwt.sh`, `install.sh` and the guide |
-| `dev` | `main` plus: README and `gitwt help` link the site; board updates. `impl/behaviour` goes into `dev` by PR, then `dev` → `main` releases it |
-| Open PRs | the `impl/behaviour` → `dev` PR. Drafts #13 (remote branches) and #14 (the spec) are replaced by it |
+| Next | **v0.3.0**, merged into `dev` (PR #15, `20e2d23`): every command rewritten to the behaviour spec ([`docs/behaviour.md`](../docs/behaviour.md)), plus the site's [playground](https://ashikahmad.github.io/gitwt/playground/) (live after the release). Version already 0.3.0 in `gitwt.sh`, `install.sh` and the guide. Left: release PR `dev` → `main`, then the owner publishes the release with tag `v0.3.0` |
+| `dev` | `main` plus v0.3.0 (PR #15) and board updates. `dev` → `main` releases it |
+| Open PRs | none. Drafts #13 (remote branches) and #14 (the spec) were closed, replaced by #15 |
 | Tests | 387, all pass in bash 5.3 and zsh 5.9 on macOS, where 2 skip (`sh` is bash; no `/dev/shm`) (`./run_tests.sh`, then `GITWT_TEST_SHELL=zsh ./run_tests.sh`; ~4 min each) |
 | Waiting | `feat/agent-skill` (local, not pushed): an agent skill, Claude Code plugin files and `install.sh --skill`. Planned for after v0.3.0 |
 | Issues | [#11](https://github.com/ashikahmad/gitwt/issues/11) bash tab-completion, a `vote` issue (TASK-037) |
@@ -44,6 +44,7 @@ Then move TASK-034 and TASK-036 to Done. Verified already: the release and tag p
 | #9 | `gitwt ls` instant by default (3 git commands), `-l` adds CHANGES, `-s` bare list | 033, 019 |
 | #6 | Release v0.2.0 (`dev` → `main`) | |
 | #10 | One-line install from the version tag; installer rewritten (two independent reviews, tested on macOS 26 with `/bin/bash` 3.2); bash 3.2 not-supported check in `gitwt`; "What's supported" and Uninstall in the guide | 036 (in review), 008, 014, 022 |
+| #15 | Every command follows the behaviour spec (v0.3.0): remote branches, strict arguments, `--from` refs, split into `lib/`; playground on the site; installer tests run on macOS | 006, 007, 009, 010, 011, 013, 020, 021 |
 
 Also on the board: 8 archived `#history` tasks (TASK-025–032) recording what existed before the board.
 

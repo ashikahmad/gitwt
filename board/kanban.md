@@ -167,11 +167,12 @@ gitwt has no setup step, so ignored files and project setup must be redone by ha
 - test/new.bats
 
 ### TASK-006 | Warn when a branch already exists only on the remote
-**Status**: in-review  
+**Status**: done  
 **Priority**: High  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #bug  
 
 With a fetched `origin/feature/x` and no local branch, `gitwt new feature/x` creates a new branch from the current one, with no upstream and no warning, so the remote work is missing. Raw `git worktree add <path> feature/x` tracks the remote branch instead.
@@ -180,11 +181,12 @@ With a fetched `origin/feature/x` and no local branch, `gitwt new feature/x` cre
 **Result**: `gitwt new x` now uses the one known remote branch named `x`, tracking it (NEW-7). On several remotes, `checkout.defaultRemote` picks one, or it fails and lists a command for each (NEW-8, NEW-9). `gitwt new origin/x` creates your local `x` from it, or fast-forwards an existing one, and fails rather than lose commits (NEW-11 to NEW-20). Done as part of rewriting every command to `docs/behaviour.md` for 0.3.0, which replaces draft PR #13.
 
 ### TASK-007 | Reject unknown flags, extra arguments and unknown commands
-**Status**: in-review  
+**Status**: done  
 **Priority**: High  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #bug  
 
 Argument parsing lets the last positional win and treats unknown flags as branch names. `gitwt remove a b` removes only b. `gitwt new foo --frm develop` targets `develop` and drops `foo`. `gitwt remove --force a` removes a without forcing or complaining. `gitwt nwe foo` prints help and returns 0 (gitwt.sh:16), so typos in scripts pass silently.
@@ -207,11 +209,12 @@ With no `.zshrc`, `.bashrc` or `.zprofile`, install.sh prints `not found — ski
 **Plan**: done as part of TASK-036, the one-line install, where a home with no shell config files is common.
 
 ### TASK-009 | Stop new branches tracking their base after --fetch
-**Status**: in-review  
+**Status**: done  
 **Priority**: Medium  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #bug  
 
 When `--fetch` branches from the remote-tracking ref (behind case, or diverged choice 1), git sets the new branch's upstream to `origin/<base>`. It prints this, but gitwt adds no explanation. `gitwt list` and `git status` then compare against the base, `git pull` pulls the base's commits, and `git push` fails with an upstream mismatch. The up-to-date, ahead-only and diverged choice 2 cases set no upstream, so behaviour is inconsistent. Tested with default `branch.autoSetupMerge`.
@@ -220,11 +223,12 @@ When `--fetch` branches from the remote-tracking ref (behind case, or diverged c
 **Result**: A new branch never gets an upstream, with or without `--fetch` (NEW-25, NEW-28, NEW-33). Part of the 0.3.0 rewrite to `docs/behaviour.md`.
 
 ### TASK-010 | Accept remote refs, tags and SHAs in --from
-**Status**: in-review  
+**Status**: done  
 **Priority**: Medium  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #feature  
 
 `--from` accepts only local branches (gitwt.sh:133): `origin/main`, a tag and a SHA are all rejected. `gitwt new x --from develop --fetch` fails before fetching when develop exists only on the remote, so the "does it all in one shot" claim at README.md:22 holds only when local develop exists.
@@ -233,11 +237,12 @@ When `--fetch` branches from the remote-tracking ref (behind case, or diverged c
 **Result**: `--from` takes a local branch, `<remote>/<branch>`, a tag or a commit (NEW-28 to NEW-31a). With `--fetch`, a remote branch's remote is fetched too, and a tag is fetched by name (NEW-36, NEW-37, NEW-43). `--from b --fetch` with `b` only on a remote fails before fetching, naming `--from <remote>/b` (NEW-38). Part of the 0.3.0 rewrite to `docs/behaviour.md`.
 
 ### TASK-011 | Use the configured upstream name in --fetch
-**Status**: in-review  
+**Status**: done  
 **Priority**: Medium  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #bug  
 
 `--fetch` assumes the upstream has the same name as the local base (gitwt.sh:149-152). When `dev` tracks `origin/develop`, it fails with `couldn't find remote ref dev`. If an `origin/dev` also exists, it branches from that and ignores the real upstream, returning 0.
@@ -265,11 +270,12 @@ Three related problems around gitwt.sh:237-243. The check is a plain string pref
 **Plan**: done as part of TASK-001, which adds new ways for removal to be refused; with the cd still happening first, each refusal would leave you in the main repo.
 
 ### TASK-013 | Report gitwt remove --branch failures correctly
-**Status**: in-review  
+**Status**: done  
 **Priority**: Medium  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #bug  
 
 When the branch delete fails, the function still returns 0 and always blames unmerged commits (gitwt.sh:250-254). A branch used by another worktree and a stale ref lock both produce the wrong tip with status 0. test/remove.bats:37 checks the tip but not the status.
@@ -371,11 +377,12 @@ Under bash 3.2, printf pads by bytes, so `✓`, `·` and `─` misalign rows (PA
 **Result**: done with TASK-033. Columns now size to their contents, so a long CHANGES value no longer shifts PATH. Padding counts characters rather than bytes, so `✓`, `·` and `─` line up in bash as well as zsh, in any UTF-8 locale; with `LC_ALL=C` a shell can't count them as characters, so rows with `✓` can still be off by 2 there. A bare repo shows as `(bare)` with `-` for SYNC and CHANGES, and no `git status` is run for it. bash 5.2 and zsh 5.9 were checked; bash 3.2 isn't supported (see TASK-015).
 
 ### TASK-020 | Let switch and remove target detached worktrees
-**Status**: in-review  
+**Status**: done  
 **Priority**: Low  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #feature  
 
 `gitwt list` shows `(detached:8054df3)`, but `switch` and `remove` look up by branch only. The label, short SHA, full SHA and path all give `no worktree found for branch`.
@@ -384,11 +391,12 @@ Under bash 3.2, printf pads by bytes, so `✓`, `·` and `─` misalign rows (PA
 **Result**: `remove` and `move` take a detached worktree by its path (TGT-2). The `(detached:abc1234)` label from `gitwt list` fails, printing the path to use (TGT-11). `switch` takes a branch only, and prints the `cd` command for a folder (TGT-4, SW-2). Part of the 0.3.0 rewrite to `docs/behaviour.md`.
 
 ### TASK-021 | Give a clear error outside a git repo
-**Status**: in-review  
+**Status**: done  
 **Priority**: Low  
 **Category**: CLI  
 **Created**: 2026-11-05  
 **Started**: 2026-11-08  
+**Finished**: 2026-12-12  
 **Tags**: #bug  
 
 The check at gitwt.sh:33 never fires because the pipeline's status is awk's. Outside a repo, git's `not a git repository` prints first, then gitwt adds a misleading line: `could not determine current branch (are you in detached HEAD state?)`, or `base branch 'x' does not exist locally` with `--from x`. `gitwt list` already handles this correctly.
