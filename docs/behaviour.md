@@ -1,15 +1,14 @@
 # gitwt behaviour spec
 
-**Status: draft, under review.** This is the target behaviour for every gitwt command, case by case. It says *what* happens, not how it's built. Code and the [usage guide](usage.md) are brought in line with it one command at a time (see [Delivery](#delivery)).
+**Status: describes gitwt 0.3.0.** This is the behaviour of every gitwt command, case by case. It says *what* happens, not how it's built. The code and the [usage guide](usage.md) follow it. A change in behaviour starts here: change or add the case, then the code and its test (see [Changing this spec](#changing-this-spec)).
 
-Each case has an ID (`NEW-3`, `RM-8`) so PRs, tests and reviews can point at it. Every case gets a test.
+Each case has an ID (`NEW-3`, `RM-8`) so PRs, tests and reviews can point at it. Tests name the IDs of the cases they check. The marks compare each case with gitwt 0.2.0.
 
 | Mark | Meaning |
 |---|---|
-| ✓ | Same as today |
-| ✎ | Today does something else, or does the same with different wording or exit code |
-| ✚ | Today rejects this input or has no way to express it |
-| ? | Open: needs a decision (see [Decisions](#decisions)) |
+| ✓ | Same as 0.2.0 |
+| ✎ | 0.2.0 did something else, or the same with different wording or exit code |
+| ✚ | 0.2.0 rejected this input or had no way to express it |
 
 ---
 
@@ -205,7 +204,7 @@ gitwt runs `git fetch --prune <remote>` once for each remote involved, before de
 | NEW-41 | Local `x` (NEW-4) | `x`'s upstream remote | ✎ |
 | NEW-42 | Bare `x` that isn't local | The fetch remote, every remote where `x` is known, and the base's upstream remote. Then NEW-7 to NEW-9 decide as usual | ✎ |
 | NEW-43 | `--from <remote>/b` | That remote too | ✚ |
-| NEW-44 | A fetch fails (unreachable, no access, refused update) | Fail with git's error, before anything else happens | ✓ for `<remote>/<x>`, ✚ for an existing branch (today ignores `--fetch`) |
+| NEW-44 | A fetch fails (unreachable, no access, refused update) | Fail with git's error, before anything else happens | ✓ for `<remote>/<x>`, ✚ for an existing branch (0.2.0 ignored `--fetch`) |
 | NEW-45 | No fetch remote (no remotes, or several with no `origin` and no `checkout.defaultRemote`), and `x` isn't known on any remote | Fail: `no remote to fetch`, naming `gitwt new <remote>/x --fetch` for each remote, or `gitwt new x` without `--fetch`. The base's upstream remote alone doesn't count: it says where the base comes from, not where `x` lives | ✎ |
 | NEW-46 | A single-branch or shallow clone, whose fetch config doesn't cover every branch | `x` (and `--from <remote>/b`) is also fetched by name from that remote, so whether it exists there is known for sure | ✎ |
 
@@ -400,19 +399,11 @@ Completion never offers bare remote branch names: type `ori<Tab>` for `origin/`,
 
 ---
 
-## Delivery
+## Changing this spec
 
-One PR per command, each with a test per case ID, and the guide updated for that command. Later PRs build on the helpers earlier ones add.
+The spec was written and reviewed before any of 0.3.0's code, then built one command at a time: shared argument checks, `<target>` and `switch`; then `remove`; `move`; `list`, `version` and `help`; and last `new`, with setup and completion.
 
-1. **Everywhere + `switch`:** argument checking (ALL), `<target>` (TGT), SW. This adds the shared helpers.
-2. **`remove`** (RM), on top of 1.
-3. **`move`** (MV), on top of 1.
-4. **`list`, `version`, `help`** (LS, VH), on top of 1.
-5. **`new`**, split if it's too large to review in one: local and new branches with `--from` (NEW-1 to 3, 6, 25 to 31a, 47 to 50); then remote branches and `--fetch` (NEW-4, 4a, 5, 7 to 24, 32 to 46), reworking PR #13. Setup (SETUP-3) and completion (CMP) go with the command they belong to.
-
-### How this spec is reviewed
-
-Before it's final, every case is checked for:
+A change to gitwt's behaviour works the same way: the case first, then the code and a test named after its ID. Every new or changed case is checked for:
 - **The principles:** does it follow all five?
 - **The user's reading:** would someone typing this command expect exactly this result? If they'd more likely have meant something else, or would have typed something more obvious for this result, the case is wrong.
 - **Completeness:** is there a combination of parameters and repo state no case covers?

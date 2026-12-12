@@ -1,6 +1,6 @@
 # gitwt handoff
 
-Written 2026-11-06, updated after PR #10 was merged, so the next session can carry on without the conversation. The board ([`kanban.md`](kanban.md), [read-only view](https://ashikahmad.github.io/Kanban.md/app/?board=https://github.com/ashikahmad/gitwt/blob/dev/board/kanban.md)) has the detail for every task; this file is the map.
+Written 2026-11-06, updated 2026-12-12 while preparing v0.3.0, so the next session can carry on without the conversation. The board ([`kanban.md`](kanban.md), [read-only view](https://ashikahmad.github.io/Kanban.md/app/?board=https://github.com/ashikahmad/gitwt/blob/dev/board/kanban.md)) has the detail for every task; this file is the map.
 
 ## Where things stand
 
@@ -8,9 +8,11 @@ Written 2026-11-06, updated after PR #10 was merged, so the next session can car
 |---|---|
 | Released | **v0.2.0** on `main` (`0e13fd4`, PR #6), tag `v0.2.0`, [GitHub release](https://github.com/ashikahmad/gitwt/releases/tag/v0.2.0) |
 | Site | https://ashikahmad.github.io/gitwt/ deployed from `main` by `.github/workflows/pages.yml` (first run succeeded) |
-| `dev` | `main` plus: README and `gitwt help` link the site; board updates. These reach `main` with the next release |
-| Open PRs | none |
-| Tests | 213, all pass on bash 5.2 (`./run_tests.sh`, ~4 min) |
+| Next | **v0.3.0** on `impl/behaviour`: every command rewritten to the behaviour spec ([`docs/behaviour.md`](../docs/behaviour.md)), plus the site's [playground](https://ashikahmad.github.io/gitwt/playground/) (live after the release). Version already 0.3.0 in `gitwt.sh`, `install.sh` and the guide |
+| `dev` | `main` plus: README and `gitwt help` link the site; board updates. `impl/behaviour` goes into `dev` by PR, then `dev` → `main` releases it |
+| Open PRs | the `impl/behaviour` → `dev` PR. Drafts #13 (remote branches) and #14 (the spec) are replaced by it |
+| Tests | 387, all pass in bash 5.3 and zsh 5.9 on macOS, where 2 skip (`sh` is bash; no `/dev/shm`) (`./run_tests.sh`, then `GITWT_TEST_SHELL=zsh ./run_tests.sh`; ~4 min each) |
+| Waiting | `feat/agent-skill` (local, not pushed): an agent skill, Claude Code plugin files and `install.sh --skill`. Planned for after v0.3.0 |
 | Issues | [#11](https://github.com/ashikahmad/gitwt/issues/11) bash tab-completion, a `vote` issue (TASK-037) |
 
 ## Still to check from v0.2.0 (needs a browser outside the cloud session)
@@ -21,6 +23,9 @@ Written 2026-11-06, updated after PR #10 was merged, so the next session can car
 Then move TASK-034 and TASK-036 to Done. Verified already: the release and tag point at `0e13fd4`; the real one-liner installed files identical to the tag, and zsh had gitwt and completion.
 
 ## Notes for the next release
+
+- **v0.3.0 is the first release made of several files.** The installer downloads `lib/*.sh` and `lib/help.txt` as well as `gitwt.sh` and `_gitwt`. Checked from the pushed branch with `GITWT_REF=impl/behaviour` into a scratch `HOME`: a fresh install and an upgrade over 0.2.0 both got all six files, identical to the branch. Check again from the tag after releasing.
+- Release notes for v0.3.0 should list what changes for 0.2.0 users: `new x` tracks a remote branch of that name; new branches get no upstream; `switch` takes a branch only; `remove --branch` refuses to lose commits (squash-merged branches need `--force`); unknown options and extra arguments fail.
 
 - Release by PR `dev` → `main`, then tag `vX.Y.Z` on `main` at once (the one-liner downloads from the tag). Bump `GITWT_VERSION` in both `gitwt.sh` and `install.sh` first (a test keeps them equal), and the by-hand URLs in `docs/usage.md` (a test checks them).
 - **Cloud sessions can't push tags or create releases** (tag pushes are cut off; the GitHub tools only read releases). The owner publishes the release on GitHub with a new tag on `main`, which creates the tag; a draft doesn't create it.
@@ -63,12 +68,12 @@ Don't reopen these without a reason:
 - **TASK-037:** bash tab-completion, only if #11 gets votes.
 
 - **TASK-035:** `gitwt sw` with no branch opens a picker (fzf if installed, numbered menu otherwise), using `ls -s`'s single-call list.
-- **TASK-015:** run the suite under zsh too and add CI (the suite is bash-only; zsh is checked by hand).
-- **TASK-006, 009, 010, 011:** `new`'s remote/`--fetch` edge cases. **TASK-007:** reject unknown flags. **TASK-013:** `remove --branch` failure reporting. **TASK-020:** detached worktrees in `switch`/`remove`. **TASK-021:** clear error outside a repo. **TASK-016:** tests from a fresh clone.
+- **TASK-015:** CI is what's left: the suite already runs under zsh and on macOS. **TASK-016:** tests from a fresh clone.
+- **Agent skill:** `feat/agent-skill`, see Where things stand.
 
 ## Working notes and gotchas
 
-- **Tests:** `git submodule update --init` first, then `./run_tests.sh` (bats, ~4 min). `GITWT_TEST_SHELL=zsh ./run_tests.sh` runs every gitwt command in the tests under zsh instead (the installer tests don't use it); it catches zsh-only bugs such as a local named `path`, or `$x:r` read as a history modifier. `test/completion.bats` checks `_gitwt` in zsh. Check zsh by hand too: `zsh -f -c 'source ./gitwt.sh; …'`, and interactively via `script -qec "zsh -f -i" /dev/null`. `test/install.bats` uses a fake `curl` and runs from an unrelated folder; the read-only-file test skips as root, so check that case as a non-root user (`runuser -u nobody …`).
+- **Tests:** `git submodule update --init` first, then `./run_tests.sh` (bats, ~4 min). `GITWT_TEST_SHELL=zsh ./run_tests.sh` runs every gitwt command in the tests under zsh instead (the installer tests don't use it); it catches zsh-only bugs such as a local named `path`, or `$x:r` read as a history modifier. `test/completion.bats` checks `_gitwt` in zsh. Check zsh by hand too: `zsh -f -c 'source ./gitwt.sh; …'`, and interactively via `script -qec "zsh -f -i" /dev/null`. `test/install.bats` uses a fake `curl`, a fake `uname` (Linux unless a test calls `_on_macos`) and a stub login shell reporting bash 5 (`/bin/bash` is 3.2 on macOS), and runs from an unrelated folder; with no `setsid` (macOS) it uses perl's, and it drives BSD `script` too; the read-only-file test skips as root, so check that case as a non-root user (`runuser -u nobody …`).
 - **zsh traps found this session:** re-declaring `local x` inside a loop prints `x=…`; a process substitution `< <(…)` doesn't get Ctrl-C in interactive zsh (use `$(…)`); pattern-matching against one long string is slow (use associative arrays); unquoted variables don't word-split.
 - **Speed:** every `$(func)` is a subshell; in loops, have helpers set variables instead.
 - **Counting characters:** mawk counts bytes; measure widths in bash with a UTF-8 locale.
