@@ -45,7 +45,7 @@ With raw git you'd need to `git checkout develop && git pull && git checkout -b 
 curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash
 ```
 
-Then open a new terminal. Run the same command again to update. If you use Claude Code, the installer offers its [agent skill](docs/usage.md#install-the-skill) too. To read the script before running it, or to install from a clone or by hand, see [Install](docs/usage.md#install).
+Then open a new terminal. Run the same command again to update. If you use Claude Code, a first install offers its [agent skill](docs/usage.md#install-the-skill) too. To read the script before running it, or to install from a clone or by hand, see [Install](docs/usage.md#install).
 
 Works on macOS and Linux with zsh (macOS's default shell) or bash 4+, and git 2.18+. bash 3.2, macOS's own `/bin/bash`, isn't supported; the installer asks first if that's your shell. See [What's supported](docs/usage.md#whats-supported).
 
@@ -80,7 +80,7 @@ git config --global gitwt.path '~/worktrees/{repo}/{slug}'
 
 ## With AI agents
 
-gitwt never asks a question, and a refused command changes nothing and prints what to run instead, so coding agents can use it as you do. Its **agent skill** shows Claude Code, and other agents that read [Agent Skills](https://agentskills.io/), how to run gitwt safely and how to set it up your way, asking you first.
+gitwt asks no questions (apart from approving a setup script), and a refused command changes nothing and prints what to run instead, so coding agents can use it as you do. Its **agent skill** shows Claude Code, and other agents that read [Agent Skills](https://agentskills.io/), how to run gitwt safely and how to set it up your way, asking you first.
 
 In Claude Code:
 

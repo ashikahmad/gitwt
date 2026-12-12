@@ -20,7 +20,7 @@ setup() {
   # Linux unless a test says otherwise (_on_macos), so the installer acts the same on
   # every machine the tests run on
   printf '#!/bin/sh\necho Linux\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
-  printf '#!/bin/sh\n# fake curl: -fsSL <url> -o <file>\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done\necho "$url" >> "%s/urls"\n[ -n "${FAKE_CURL_FAIL:-}" ] && exit 22\n[ -n "${FAKE_CURL_HTML:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\nrel="${url#*/gitwt/}"; rel="${rel#*/}"\n[ "$rel" = "${FAKE_CURL_BAD:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\ncp "%s/$rel" "$out"\n' "$T" "$REPO_ROOT" > "$T/bin/curl"
+  printf '#!/bin/sh\n# fake curl: -fsSL <url> -o <file>\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done\necho "$url" >> "%s/urls"\n[ -n "${FAKE_CURL_FAIL:-}" ] && exit 22\n[ -n "${FAKE_CURL_HTML:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\nrel="${url#*/gitwt/}"; rel="${rel#*/}"\n[ "$rel" = "${FAKE_CURL_BAD:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\n[ "$rel" = "${FAKE_CURL_MISSING:-}" ] && exit 22\ncp "%s/$rel" "$out"\n' "$T" "$REPO_ROOT" > "$T/bin/curl"
   chmod +x "$T/bin/curl"
 }
 teardown() { rm -rf "$T"; }
@@ -850,5 +850,49 @@ SKILL="skills/gitwt/SKILL.md"
   run env PATH="$T/bin:$PATH" FAKE_CURL_BAD="$SKILL" bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash -s -- --skill"
   assert_failure 1
   assert_output --partial "isn't gitwt's agent skill"
+  [[ ! -e "$HOME/.config/gitwt/gitwt.sh" && ! -e "$HOME/.claude/skills/gitwt" ]]
+}
+
+@test "install: after answering n, installing again (an update) doesn't ask, just says how to add it" {
+  command -v script >/dev/null || skip "script not installed"
+  mkdir -p "$HOME/.claude"
+  install_answering n SHELL=/bin/zsh
+  assert_success
+  assert_output --partial "[y/N]"
+  install_answering n SHELL=/bin/zsh
+  assert_success
+  refute_output --partial "[y/N]"
+  assert_output --partial "run the install again with --skill"
+  [[ ! -e "$HOME/.claude/skills/gitwt" ]]
+}
+
+@test "install: an installed skill, at a version without one, is left as is and gitwt still installs" {
+  : > "$HOME/.zshrc"
+  mkdir -p "$HOME/.claude/skills/gitwt"
+  echo "mine" > "$HOME/.claude/skills/gitwt/SKILL.md"
+  run env PATH="$T/bin:$PATH" FAKE_CURL_MISSING="$SKILL" GITWT_REF=v0.3.0 bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash"
+  assert_success
+  assert_output --partial "SKILL.md: this version of gitwt has no agent skill, so it was left as is"
+  refute_output --partial "run the install again with --skill"
+  [[ -f "$HOME/.config/gitwt/gitwt.sh" && "$(cat "$HOME/.claude/skills/gitwt/SKILL.md")" == mine ]]
+}
+
+@test "install: an installed skill, from a clone without one, is left as is and gitwt still installs" {
+  : > "$HOME/.zshrc"
+  mkdir -p "$HOME/.claude/skills/gitwt" "$T/clone"
+  echo "mine" > "$HOME/.claude/skills/gitwt/SKILL.md"
+  cp -R "$REPO_ROOT/install.sh" "$REPO_ROOT/gitwt.sh" "$REPO_ROOT/_gitwt" "$REPO_ROOT/lib" "$T/clone/"
+  run env PATH="$T/bin:$PATH" bash "$T/clone/install.sh"
+  assert_success
+  assert_output --partial "SKILL.md: this version of gitwt has no agent skill, so it was left as is"
+  [[ -f "$HOME/.config/gitwt/gitwt.sh" && "$(cat "$HOME/.claude/skills/gitwt/SKILL.md")" == mine ]]
+}
+
+@test "install: --skill at a version without the skill installs nothing" {
+  : > "$HOME/.zshrc"
+  run env PATH="$T/bin:$PATH" FAKE_CURL_MISSING="$SKILL" bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash -s -- --skill"
+  assert_failure 1
+  assert_output --partial "could not download $SKILL"
+  assert_output --partial "has the agent skill"
   [[ ! -e "$HOME/.config/gitwt/gitwt.sh" && ! -e "$HOME/.claude/skills/gitwt" ]]
 }

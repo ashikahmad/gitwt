@@ -159,3 +159,38 @@ run_hook() {
   [[ "$stderr" == *"setting up"* && "$stderr" == *"failed"* ]]
   teardown_repo
 }
+
+@test "skill: the guide's hooks leave alone a worktree you made" {
+  command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
+  setup_repo
+  zsh -c "source '$ROOT/gitwt.sh' && gitwt new dark-mode" >/dev/null 2>&1
+  [[ -d "$(wt dark-mode)" ]]
+  guide_hooks
+  run_hook "$HOOK_CREATE" '{"name":"dark-mode"}'
+  assert_failure
+  assert_output ""
+  [[ "$stderr" == *"is a worktree you made"* ]]
+
+  # Removing it (were Claude Code ever to ask) keeps the worktree and its branch
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$(wt dark-mode)\"}"
+  assert_failure
+  [[ "$stderr" == *"left as is"* ]]
+  [[ -d "$(wt dark-mode)" ]]
+  git -C "$TEST_REPO" show-ref --verify --quiet refs/heads/dark-mode
+  teardown_repo
+}
+
+@test "skill: the guide's hooks keep a branch you already had when they remove its worktree" {
+  command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
+  setup_repo
+  git -C "$TEST_REPO" branch mine
+  guide_hooks
+  run_hook "$HOOK_CREATE" '{"name":"mine"}'
+  assert_success
+  assert_output "$(wt mine)"
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$(wt mine)\"}"
+  assert_success
+  [[ ! -e "$(wt mine)" ]]
+  git -C "$TEST_REPO" show-ref --verify --quiet refs/heads/mine
+  teardown_repo
+}

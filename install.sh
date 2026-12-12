@@ -11,8 +11,8 @@
 # Puts gitwt.sh, _gitwt and lib/ in ~/.config/gitwt/ and adds the lines that load them to
 # ~/.zshrc and/or ~/.bashrc. Running it again updates gitwt and adds nothing twice.
 # The agent skill goes in ~/.claude/skills/gitwt/: with --skill, or if it's there already
-# (to update it), or if the user says yes when asked (only when ~/.claude exists and
-# there's a terminal).
+# (to update it), or if the user says yes when asked (only on a first install, when
+# ~/.claude exists and there's a terminal).
 # Without a clone it downloads the files for this version's tag; set GITWT_REF to a
 # branch or tag to install something else, e.g. GITWT_REF=main.
 #
@@ -46,7 +46,7 @@ main() {
   SKILL_FILES=(skills/gitwt/SKILL.md)
   SKILL_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gitwt"
   SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/install/#whats-supported"
-  TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0 WANT_SKILL=0 SKILL_ASKED=0
+  TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0 WANT_SKILL=0 SKILL_OPTION=0 SKILL_ASKED=0 SKILL_MISSING=0
   trap cleanup EXIT
 
   setup_output
@@ -106,7 +106,7 @@ read_options() {
   local a
   for a in "$@"; do
     case "$a" in
-      --skill) WANT_SKILL=1 ;;
+      --skill) WANT_SKILL=1 SKILL_OPTION=1 ;;
       *) fail "unknown option '$a'. Nothing was installed. The one option is --skill, which also installs gitwt's agent skill for Claude Code." ;;
     esac
   done
@@ -173,17 +173,31 @@ find_source() {
 
   if [[ -n "$SOURCE_DIR" ]]; then
     echo "From: $SOURCE_DIR"
+    if (( WANT_SKILL && ! SKILL_OPTION )); then
+      for f in "${SKILL_FILES[@]}"; do
+        [[ -f "$SOURCE_DIR/$f" ]] || { WANT_SKILL=0 SKILL_MISSING=1; }
+      done
+    fi
     check_files "$SOURCE_DIR" "Nothing was installed."
   else
     echo "From: $RAW_URL"
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gitwt-install.XXXXXX")" || fail "could not create a temporary folder."
-    local all=("${FILES[@]}")
-    (( WANT_SKILL )) && all+=("${SKILL_FILES[@]}")
-    for f in "${all[@]}"; do
+    for f in "${FILES[@]}"; do
       mkdir -p "$(dirname "$TMP_DIR/$f")" || fail "could not create a temporary folder."
       fetch "$RAW_URL/$f" "$TMP_DIR/$f" \
         || fail "could not download $f from $RAW_URL. Check your connection, and that '$ref' is a gitwt branch or tag."
     done
+    if (( WANT_SKILL )); then
+      for f in "${SKILL_FILES[@]}"; do
+        mkdir -p "$(dirname "$TMP_DIR/$f")" || fail "could not create a temporary folder."
+        fetch "$RAW_URL/$f" "$TMP_DIR/$f" && continue
+        (( SKILL_OPTION )) \
+          && fail "could not download $f from $RAW_URL. Check your connection, and that '$ref' is a gitwt branch or tag that has the agent skill."
+        # Updating an installed skill from a version that has none (as before it): keep it
+        WANT_SKILL=0 SKILL_MISSING=1
+        break
+      done
+    fi
     # A failed download can still leave an error page
     check_files "$TMP_DIR" "Nothing was installed."
     SOURCE_DIR="$TMP_DIR"
@@ -227,6 +241,11 @@ install_files() {
 
 install_skill() {
   local f name
+  if (( SKILL_MISSING )); then
+    echo "Agent skill in $SKILL_DIR:"
+    yellow "  SKILL.md: this version of gitwt has no agent skill, so it was left as is"
+    echo ""
+  fi
   (( WANT_SKILL )) || return 0
   echo "Agent skill in $SKILL_DIR:"
   for f in "${SKILL_FILES[@]}"; do
@@ -460,8 +479,10 @@ confirm_shell() {
 }
 
 # Decides whether to install the agent skill too: yes with --skill, or when it's installed
-# already (so it's updated). Otherwise, if Claude Code is set up (its folder exists) and
-# there's a terminal, ask (Enter means no). Without a terminal, finish says how to add it.
+# already (so it's updated). Otherwise, on a first install, if Claude Code is set up (its
+# folder exists) and there's a terminal, ask (Enter means no). The install is also how gitwt
+# is updated, so an update doesn't ask again: like a run with no terminal, finish says how
+# to add it.
 choose_skill() {
   local answer
   (( WANT_SKILL )) && return 0
@@ -470,6 +491,7 @@ choose_skill() {
     return 0
   fi
   [[ -d "${SKILL_DIR%/skills/gitwt}" ]] || return 0
+  [[ -e "$INSTALL_DIR/gitwt.sh" || -L "$INSTALL_DIR/gitwt.sh" ]] && return 0
   (: </dev/tty) 2>/dev/null || return 0
   SKILL_ASKED=1
   echo "gitwt has a skill that helps Claude Code use gitwt and set it up."
@@ -527,8 +549,8 @@ finish() {
   if [[ -n "$WIRED_BASHRC" ]]; then echo "  source $(shell_quote "$WIRED_BASHRC")    # in bash"; fi
   echo ""
   echo "Then try:  gitwt help"
-  # Claude Code is set up, but there was no terminal to ask about the skill
-  if (( ! WANT_SKILL && ! SKILL_ASKED )) && [[ -d "${SKILL_DIR%/skills/gitwt}" ]]; then
+  # Claude Code is set up, but the skill wasn't asked about (an update, or no terminal)
+  if (( ! WANT_SKILL && ! SKILL_ASKED && ! SKILL_MISSING )) && [[ -d "${SKILL_DIR%/skills/gitwt}" ]]; then
     echo ""
     echo "To add gitwt's agent skill for Claude Code, run the install again with --skill."
   fi
