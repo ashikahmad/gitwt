@@ -12,7 +12,7 @@ Written 2026-11-06, updated 2026-12-13 after releasing v0.3.0, so the next sessi
 | `dev` | the same as `main` (`32e9e96`) apart from board updates |
 | Open PRs | none |
 | Tests | 387, all pass in bash 5.3 and zsh 5.9 on macOS, where 2 skip (`sh` is bash; no `/dev/shm`) (`./run_tests.sh`, then `GITWT_TEST_SHELL=zsh ./run_tests.sh`; ~4 min each) |
-| Waiting | `feat/agent-skill` (local, not pushed): an agent skill, Claude Code plugin files and `install.sh --skill`. Planned for after v0.3.0 |
+| Waiting | `feat/agent-skill` (local, not pushed, on `impl/behaviour` 166034a): an agent skill (`skills/gitwt/SKILL.md`), Claude Code plugin files (`.claude-plugin/`), `install.sh --skill` (and a question when Claude Code is set up), the guide's "Using gitwt with AI agents" with Claude Code worktree hooks, and README and landing-page mentions. Planned for after v0.3.0 |
 | Issues | [#11](https://github.com/ashikahmad/gitwt/issues/11) bash tab-completion, a `vote` issue (TASK-037) |
 
 ## Still to check from v0.2.0 (needs a browser outside the cloud session)
