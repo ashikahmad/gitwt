@@ -228,6 +228,17 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   assert [ -d "$(wt feat)" ]
 }
 
+@test "NEW-2: when the new folder is taken, the stale record is kept" {
+  git worktree add -q -b feat "$TEST_WORK_DIR/elsewhere/feat" HEAD
+  rm -rf "$TEST_WORK_DIR/elsewhere/feat"
+  mkdir -p "$(wt feat)"
+  run "$GITWT_RUNNER" new feat
+  assert_failure 1
+  refute_output --partial "dropped that record"
+  run git worktree list --porcelain
+  assert_output --partial "$TEST_WORK_DIR/elsewhere/feat"
+}
+
 @test "NEW-2: a locked stale record fails" {
   git worktree add -q -b feat "$(wt feat)" HEAD
   git worktree lock "$(wt feat)"
@@ -522,7 +533,8 @@ local_commit() { git -C "${2:-$TEST_REPO}" commit -q --allow-empty -m "$1 local"
   git -C "$c" push -q -f origin v1
   run "$GITWT_RUNNER" new x --from v1 --fetch
   assert_failure 1
-  assert_output --partial "'origin' has moved tag 'v1'"
+  assert_output --partial "tag 'v1' on 'origin' differs from yours"
+  assert_output --partial "To keep yours: gitwt new x --from v1"
   assert_output --partial "git fetch origin --force tag v1"
 }
 

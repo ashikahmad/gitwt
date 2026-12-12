@@ -88,3 +88,27 @@ complete() {
   run complete _gitwt_complete_target ./ gitwt rm ./
   assert_output "<folders>"
 }
+
+@test "CMP-2: once the branch is written, new offers only the flags not used yet" {
+  run complete _gitwt_complete_new "" gitwt new x ""
+  assert_output "$(printf '%s\n' --fetch --from)"
+  run complete _gitwt_complete_new "" gitwt new x --from main ""
+  assert_output "--fetch"
+  run complete _gitwt_complete_new "" gitwt new --fetch ""
+  assert_output "$(printf '%s\n' --from feature/a localonly origin/)"
+  run complete _gitwt_complete_new "" gitwt new --from=main ""
+  assert_output "$(printf '%s\n' --fetch feature/a localonly origin/)"
+  run complete _gitwt_complete_new "" gitwt new --from main x ""
+  assert_output "--fetch"
+}
+
+@test "CMP-4: --from= offers the same as --from" {
+  run complete _gitwt_complete_new --from= gitwt new x --from=
+  assert_output "$(printf '%s\n' feature/a localonly main origin/ wtb)"
+}
+
+@test "CMP-10: help offers the commands" {
+  run complete _gitwt_complete_help "" gitwt help ""
+  assert_output "$(printf '%s\n' help list move new remove switch version)"
+}
+

@@ -45,6 +45,8 @@ _gitwt() {
           if (( CURRENT == 3 )); then _gitwt_complete_target
           elif (( CURRENT == 4 )); then _files -/
           fi ;;
+        help)
+          (( CURRENT == 3 )) && _gitwt_complete_help ;;
       esac
       ;;
   esac
@@ -82,26 +84,46 @@ _gitwt_complete_worktree_branches() {
   (( ${#branches} )) && compadd -a branches
 }
 
+# `help`: the commands it can explain, by their full names.
+_gitwt_complete_help() {
+  compadd -- new switch remove move list version help
+}
+
 # `new`: local branches without a worktree, --from and --fetch, and one <remote>/ per
-# remote; after <remote>/, that remote's branches you don't have locally. After --from:
-# local branches and <remote>/ prefixes, then that remote's branches. Never tags, and never
-# a remote's branches by their bare name: type ori<Tab> for origin/, then the path.
+# remote; after <remote>/, that remote's branches you don't have locally. After --from or in
+# --from=: local branches and <remote>/ prefixes, then that remote's branches. Never tags, and
+# never a remote's branches by their bare name: type ori<Tab> for origin/, then the path. Once
+# the branch is written, only the flags not used yet.
 _gitwt_complete_new() {
   local -a flags checked_out local_branches available
+  local i named=0
 
   local_branches=("${(@f)$(git for-each-ref --format='%(refname:lstrip=2)' refs/heads 2>/dev/null)}")
   local_branches=("${(@)local_branches:#}")
 
+  if [[ "$PREFIX" == --from=* ]]; then
+    IPREFIX+="--from=" PREFIX="${PREFIX#--from=}"
+    _gitwt_complete_branches_or_remote 0 "${local_branches[@]}"
+    return
+  fi
   if [[ "${words[CURRENT-1]}" == "--from" ]]; then
     _gitwt_complete_branches_or_remote 0 "${local_branches[@]}"
     return
   fi
 
-  checked_out=("${(@f)$(git worktree list --porcelain 2>/dev/null \
-    | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }')}")
-  available=("${(@)local_branches:|checked_out}")
+  # Has the branch been written already? (Words after `new`, not counting flags or --from's value)
+  for (( i = 3; i < CURRENT; i++ )); do
+    if [[ "${words[i]}" == --from ]]; then (( i++ ))
+    elif [[ "${words[i]}" != -* ]]; then named=1
+    fi
+  done
 
-  _gitwt_complete_branches_or_remote 1 "${available[@]}" && return
+  if (( ! named )); then
+    checked_out=("${(@f)$(git worktree list --porcelain 2>/dev/null \
+      | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }')}")
+    available=("${(@)local_branches:|checked_out}")
+    _gitwt_complete_branches_or_remote 1 "${available[@]}" && return
+  fi
 
   local used="${words[*]}"
   [[ "$used" != *"--from"* ]] && flags+=(--from)

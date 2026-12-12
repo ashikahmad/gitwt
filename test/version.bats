@@ -36,7 +36,7 @@ _as_bash3() {
     assert_failure 1
     assert_output --partial "gitwt doesn't support bash"
     assert_output --partial "it needs zsh, or bash 4 or newer"
-    assert_output --partial "https://ashikahmad.github.io/gitwt/docs/#whats-supported"
+    assert_output --partial "https://ashikahmad.github.io/gitwt/docs/install/#whats-supported"
   done
 }
 

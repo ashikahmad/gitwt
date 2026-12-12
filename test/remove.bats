@@ -420,6 +420,18 @@ commit_in() { echo "$2" > "$1/$2"; git -C "$1" add "$2"; git -C "$1" commit -qm 
   assert_failure
 }
 
+@test "RM-12: a stale worktree by its old folder, through a symlinked parent" {
+  mkdir -p "$TEST_WORK_DIR/real"
+  ln -s "$TEST_WORK_DIR/real" "$TEST_WORK_DIR/link"
+  git worktree add -q -b gone "$TEST_WORK_DIR/real/gone" HEAD
+  rm -rf "$TEST_WORK_DIR/real/gone"
+  run "$GITWT_RUNNER" remove "$TEST_WORK_DIR/link/gone"
+  assert_success
+  assert_output --partial "Removed the record of a worktree whose folder was gone"
+  run git worktree list --porcelain
+  refute_output --partial "real/gone"
+}
+
 @test "RM-13: a locked stale worktree fails as RM-6" {
   git worktree add -q -b gone "$(wt gone)" HEAD
   git worktree lock "$(wt gone)"

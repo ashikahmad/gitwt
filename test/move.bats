@@ -371,3 +371,12 @@ registered_path() {
   assert_output --partial "git worktree unlock '$TEST_WORK_DIR/lk wt'"
 }
 
+@test "move: a quoted ~ in the new path means your home folder" {
+  git worktree add -q -b feat "$W/feat" HEAD
+  mkdir -p "$TEST_WORK_DIR/home"
+  run env HOME="$TEST_WORK_DIR/home" "$GITWT_RUNNER" move feat '~/moved'
+  assert_success
+  assert_output --partial "Moving 'feat' to: $TEST_WORK_DIR/home/moved"
+  assert_equal "$(registered_path feat)" "$(cd "$TEST_WORK_DIR/home/moved" && pwd -P)"
+}
+

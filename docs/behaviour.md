@@ -129,7 +129,7 @@ New branches never get an upstream. Branches gitwt creates to match a remote bra
 | ID | Command | Situation | Result | |
 |---|---|---|---|---|
 | NEW-1 | `new x` | `x` has a worktree, the main repo included | Switch to it: `'x' already has a worktree — switching to it` | ✎ |
-| NEW-2 | `new x` | `x` has a worktree, but its folder is gone | Drop that stale record (as RM-12), then add a fresh worktree (NEW-3), saying so. If the record is locked, fail as RM-13 | ✎ |
+| NEW-2 | `new x` | `x` has a worktree, but its folder is gone | Drop that stale record (as RM-12), then add a fresh worktree (NEW-3), saying so. The record is dropped only once the new folder is known to be free (NEW-47), so a refused `new` keeps it. If the record is locked, fail as RM-13 | ✎ |
 | NEW-3 | `new x` | `x` has no worktree | Add one, set it up, switch to it | ✓ |
 | NEW-4 | `new x --fetch` | `x` exists and tracks a remote branch `<remote>/<u>` (`u` may differ from `x`), still there after the fetch | Fetch `<remote>`, then compare `x` with `<remote>/<u>`: same commit, use `x` (NEW-1 or NEW-3); behind with no worktree, fast-forward `x` and add one (as NEW-15); behind with a worktree, fail for safety, naming `git -C <path> merge --ff-only <remote>/<u>` (as NEW-16); ahead, use `x` and say so; diverged, fail (as NEW-17b) | ✎ |
 | NEW-4a | `new x --fetch` | `x`'s upstream is gone after the fetch (deleted on the remote, often after a merge) | Use `x` (NEW-1 or NEW-3), noting `'<remote>/<u>' no longer exists` | ✎ |
@@ -191,7 +191,7 @@ The base is `--from b`, or the current branch when there's no `--from`. Its upst
 | NEW-34 | same | The base and its upstream have diverged | Fail: `'b' and 'origin/b' have diverged`. Name `--from origin/b`, and `--from b` without `--fetch` | ✎ |
 | NEW-35 | same | The local base has no upstream, a local branch as upstream, or its upstream is gone | Start from the local base, noting `'b' has no remote upstream` or `'<remote>/<u>' no longer exists`, the same wording as NEW-5 and NEW-4a | ✎ |
 | NEW-36 | `new x --from origin/b --fetch` | `x` new | Start from `origin/b` as just fetched. If `origin` has no `b`, fail | ✚ |
-| NEW-37 | `new x --from v1.2 --fetch` | A tag or commit | A tag: fetch it by name from the fetch remote (a plain `git fetch` skips tags no branch reaches, and keeps an old copy of a tag that moved). If the remote moved a tag you already have, fail, naming `git fetch <remote> --force tag v1.2`. If the remote doesn't have it, use yours and say so. A commit: fetch the fetch remote, then NEW-30 | ✚ |
+| NEW-37 | `new x --from v1.2 --fetch` | A tag or commit | A tag: fetch it by name from the fetch remote (a plain `git fetch` skips tags no branch reaches, and keeps an old copy of a tag that moved). If the remote's tag differs from yours, fail, naming `git fetch <remote> --force tag v1.2` to take the remote's, and `gitwt new x --from v1.2` (no `--fetch`) to keep yours. If the remote doesn't have it, use yours and say so. A commit: fetch the fetch remote, then NEW-30 | ✚ |
 | NEW-38 | `new x --from b --fetch` | `b` isn't local, but a known remote has `b` | Fail before fetching (ALL-12), naming `--from <remote>/b --fetch` | ✎ |
 | NEW-39 | `new x --from b --fetch` | After the fetch, a remote has `x` | NEW-10: fail | ✎ |
 
@@ -217,7 +217,7 @@ gitwt runs `git fetch --prune <remote>` once for each remote involved, before de
 | NEW-48 | `gitwt.path` is invalid | Fail before anything is created | ✓ |
 | NEW-49 | `<branch>` isn't a valid branch name | Fail with git's reason, before anything is created | ✎ |
 | NEW-50 | Adding the worktree fails after git made the new branch (for example, the folder can't be written) | Delete that branch, so the failed command leaves nothing behind | ✚ |
-| NEW-50 | After the worktree is added | Set it up (SETUP-1 to SETUP-4), then switch to it | ✓ |
+| NEW-51 | After the worktree is added | Set it up (SETUP-1 to SETUP-4), then switch to it | ✓ |
 
 ---
 
@@ -341,7 +341,7 @@ Shows every worktree from git's own records. No network.
 
 ## Setting up new worktrees
 
-Runs after `gitwt new` adds a worktree (NEW-50), never otherwise.
+Runs after `gitwt new` adds a worktree (NEW-51), never otherwise.
 
 | ID | Case | Result | |
 |---|---|---|---|
@@ -357,14 +357,15 @@ Runs after `gitwt new` adds a worktree (NEW-50), never otherwise.
 | ID | Typed | Offers | |
 |---|---|---|---|
 | CMP-1 | `gitwt <Tab>` | Commands and their aliases (`sw`, `rm`, `mv`, `ls`) | ✎ |
-| CMP-2 | `gitwt new <Tab>` | Local branches without a worktree, `--from`, `--fetch`, and one `<remote>/` per remote | ✎ |
+| CMP-2 | `gitwt new <Tab>` | Local branches without a worktree, `--from`, `--fetch`, and one `<remote>/` per remote. Once the branch is written, only the flags not used yet | ✎ |
 | CMP-3 | `gitwt new origin/<Tab>` | `origin`'s branches with no local branch of that name, one path part at a time | ✚ |
-| CMP-4 | `gitwt new x --from <Tab>` | Local branches and one `<remote>/` per remote; after `origin/`, its branches. Not tags | ✎ |
+| CMP-4 | `gitwt new x --from <Tab>`, or `--from=<Tab>` | Local branches and one `<remote>/` per remote; after `origin/`, its branches. Not tags | ✎ |
 | CMP-5 | `gitwt switch <Tab>` | Branches with a worktree | ✓ |
 | CMP-6 | `gitwt remove <Tab>` | Branches with a worktree, except the main repo's; `--branch`, `--force` | ✎ |
 | CMP-7 | `gitwt move <Tab>` | Branches with a worktree, except the main repo's; then folders | ✓ |
 | CMP-8 | `gitwt list <Tab>` | `-l`, `--long`, `-s`, `--short` | ✓ |
 | CMP-9 | `gitwt remove ./<Tab>` (also `move`) | Worktree folders. `switch` offers none | ✚ |
+| CMP-10 | `gitwt help <Tab>` | The commands, by their full names | ✚ |
 
 Completion never offers bare remote branch names: type `ori<Tab>` for `origin/`, then the path.
 

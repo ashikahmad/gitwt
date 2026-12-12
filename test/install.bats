@@ -511,7 +511,7 @@ install_answering() {
   install_answering y SHELL="$T/oldbash/bash"
   assert_success
   assert_output --partial "Your shell is bash 3.2, which gitwt doesn't support"
-  assert_output --partial "https://ashikahmad.github.io/gitwt/docs/#whats-supported"
+  assert_output --partial "https://ashikahmad.github.io/gitwt/docs/install/#whats-supported"
   assert_output --partial "Install anyway? [y/N]"
   assert_output --partial "is installed"
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"

@@ -49,23 +49,27 @@ blocks() { sed -n 's/^@command //p' "$ROOT/lib/help.txt"; }
   assert_line --index 2 "For more: gitwt move --help"
 }
 
-@test "help: every link names a page the site builds from docs/usage.md" {
+@test "help: every link to the site names a page it builds, and a heading on that page" {
   command -v ruby >/dev/null || skip "ruby isn't installed"
   local pages link
-  # The same rule as site/split_guide.rb: ## headings are pages, ### under Commands too
+  # The same rule as site/split_guide.rb: ## headings are pages, ### under Commands too.
+  # Prints each page, and page#id for every heading on it.
   pages="$(ruby -E UTF-8 -e '
     id = ->(t) { t.downcase.gsub(/[^\p{Word}\- \t]/u, "").tr(" \t", "-") }
-    top = nil
-    puts "/docs/"
+    top = nil; page = "/docs/"
+    puts "/", page
     File.foreach(ARGV[0]) do |l|
-      if l =~ /\A## +(.*?)\s*\z/ then top = $1; puts "/docs/#{id.($1)}/"
-      elsif l =~ /\A### +(.*?)\s*\z/ && top == "Commands" then puts "/docs/commands/#{id.($1)}/"
+      next unless l =~ /\A(#+) +(.*?)\s*\z/
+      level, text = $1.size, $2
+      if level == 2 then top = text; page = "/docs/#{id.(text)}/"; puts page
+      elsif level == 3 && top == "Commands" then page = "/docs/commands/#{id.(text)}/"; puts page
       end
+      puts "#{page}##{id.(text)}" if level >= 2
     end' "$ROOT/docs/usage.md")"
   while read -r link; do
     link="${link#https://ashikahmad.github.io/gitwt}"
-    [[ $'\n'"$pages"$'\n' == *$'\n'"$link"$'\n'* ]] || fail "no such page: $link"
-  done < <(grep -o 'https://ashikahmad.github.io/gitwt[^ ]*' "$ROOT/lib/help.txt")
+    [[ $'\n'"$pages"$'\n' == *$'\n'"$link"$'\n'* ]] || fail "no such page or heading: $link"
+  done < <(grep -oh "https://ashikahmad.github.io/gitwt[^ \"')]*" "$ROOT/lib/help.txt" "$ROOT/gitwt.sh" "$ROOT"/lib/*.sh "$ROOT/install.sh" "$ROOT/_gitwt")
 }
 
 @test "help: without help.txt, help says so instead of failing silently" {

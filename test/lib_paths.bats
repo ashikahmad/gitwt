@@ -29,6 +29,22 @@ teardown() { rm -rf "$TMP"; }
   assert_output "$(printf '%s\n' "$TMP/real" '|')"
 }
 
+@test "physical_of_gone: a gone folder through its parent's symlinks, or nothing" {
+  mkdir -p "$TMP/real"
+  ln -s "$TMP/real" "$TMP/link"
+  local real
+  real="$(cd "$TMP/real" && pwd -P)"
+  lib_run paths "_gitwt_physical_of_gone '$TMP/link/gone'; echo '|'; _gitwt_physical_of_gone '$TMP/missing/gone'"
+  assert_output "$(printf '%s\n' "$real/gone" '|')"
+  lib_run paths "_gitwt_physical_of_gone /gone"
+  assert_output "/gone"
+}
+
+@test "expand_tilde: ~ and ~/x become your home folder; ~user and others are unchanged" {
+  lib_run paths 'HOME=/h; _gitwt_expand_tilde "~"; _gitwt_expand_tilde "~/a b"; _gitwt_expand_tilde "~u/x"; _gitwt_expand_tilde "a/~"'
+  assert_output "$(printf '%s\n' /h "/h/a b" "~u/x" "a/~")"
+}
+
 @test "rel_path: relative when inside the parent, else unchanged" {
   lib_run paths '_gitwt_rel_path /w/a/b /w; echo "$rel"; _gitwt_rel_path /x/y /w; echo "$rel"; _gitwt_rel_path /wx /w; echo "$rel"'
   assert_output "$(printf '%s\n' a/b /x/y /wx)"

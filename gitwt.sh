@@ -34,7 +34,7 @@ _GITWT_DIR="${_GITWT_DIR%/*}"
 for _gitwt_lib in args text paths; do
   # shellcheck source=/dev/null
   if [[ -f "$_GITWT_DIR/lib/$_gitwt_lib.sh" ]]; then source "$_GITWT_DIR/lib/$_gitwt_lib.sh"
-  else echo "gitwt: $_GITWT_DIR/lib/$_gitwt_lib.sh is missing. Reinstall gitwt: https://ashikahmad.github.io/gitwt/docs/#install" >&2
+  else echo "gitwt: $_GITWT_DIR/lib/$_gitwt_lib.sh is missing. Reinstall gitwt: https://ashikahmad.github.io/gitwt/docs/install/" >&2
   fi
 done
 unset _gitwt_lib
@@ -51,7 +51,7 @@ gitwt() {
   # guide, not this message, covers the ways to get a supported shell.
   if [[ -n "${BASH_VERSION:-}" ]] && (( BASH_VERSINFO[0] < 4 )); then
     echo "gitwt doesn't support bash $BASH_VERSION; it needs zsh, or bash 4 or newer." >&2
-    echo "See https://ashikahmad.github.io/gitwt/docs/#whats-supported" >&2
+    echo "See https://ashikahmad.github.io/gitwt/docs/install/#whats-supported" >&2
     return 1
   fi
 
@@ -423,13 +423,18 @@ _gitwt_resolve_target() {
       echo "Error: switch takes a branch; to go to a folder, use: cd $(_gitwt_shq "$target")" >&2
       return 1
     fi
-    local want
+    local want want_gone=""
     want="$(_gitwt_abs_path "$target")"
+    # A gone folder (a stale worktree's) can't match by -ef, so it's compared through its
+    # parent: /tmp/x still names a record kept as /private/tmp/x
+    [[ -e "$want" ]] || want_gone="$(_gitwt_physical_of_gone "$want")"
     for entry in "${rows[@]}"; do
       _gitwt_row_fields "$entry"
       [[ "$f_kind" == bare ]] && continue
       # -ef compares the files themselves, so a symlinked spelling still matches
       if [[ "$f_path" == "$want" || "$want" -ef "$f_path" ]]; then found="$entry"; break; fi
+      if [[ -n "$want_gone" && "$f_kind" == stale \
+        && "$(_gitwt_physical_of_gone "$f_path")" == "$want_gone" ]]; then found="$entry"; break; fi
     done
     if [[ -z "$found" ]]; then
       _gitwt_explain_not_a_worktree "$cmd" "$target" "$want" "${rows[@]}"
@@ -661,16 +666,18 @@ _gitwt_fetch() {
   done
 }
 
+# _gitwt_fetch_tag <remote> <tag> <new branch>
 # Fetches tag <tag> by name from <remote>, since a plain fetch skips tags no branch reaches
-# and keeps an old copy of one that moved. Returns 0 when it's there now, 1 after an error,
-# and 2 when the remote doesn't have it.
+# and keeps an old copy of one that moved. Returns 0 when it's there now, 1 after an error
+# (naming how to start <new branch> from your copy), and 2 when the remote doesn't have it.
 _gitwt_fetch_tag() {
-  local remote="$1" tag="$2" out
+  local remote="$1" tag="$2" branch="$3" out
   if out="$(git fetch "$remote" "refs/tags/${tag}:refs/tags/$tag" 2>&1)"; then return 0; fi
   [[ "$out" == *"couldn't find remote ref"* ]] && return 2
   if [[ "$out" == *"would clobber existing tag"* || "$out" == *"rejected"* ]]; then
-    echo "Error: '$remote' has moved tag '$tag', and your copy is older." >&2
+    echo "Error: tag '$tag' on '$remote' differs from yours." >&2
     echo "To take the remote's: git fetch $remote --force tag $(_gitwt_shq "$tag")" >&2
+    echo "To keep yours: gitwt new $(_gitwt_shq "$branch") --from $(_gitwt_shq "$tag")" >&2
   else
     printf '%s\n' "$out" >&2
     echo "Error: couldn't fetch tag '$tag' from '$remote'." >&2
@@ -819,11 +826,12 @@ _gitwt_new_fetch_all() {
     fetched+="$r "
   done
   if [[ "$base_kind" == tag || "$base_kind" == fetch-tag ]]; then
-    _gitwt_new_fetch_base_tag "$fr" "$from" "$base_kind" || return 1
+    _gitwt_new_fetch_base_tag "$fr" "$from" "$base_kind" "$branch" || return 1
   fi
 }
 
 # _gitwt_new_fetch_base_tag <fetch remote> <tag> <base kind: tag, or fetch-tag if not here>
+#   <new branch>
 # NEW-37: fetches --from's <tag> by name from <fetch remote>. A tag only you have is used,
 # with a note. A name that isn't a tag anywhere may be a commit the fetch just brought: then it's
 # used as one (NEW-30). Otherwise it fails. Sets the caller's `base_kind`, and `base_ref` for a
@@ -832,7 +840,7 @@ _gitwt_new_fetch_base_tag() {
   local fr="$1" from="$2" had_tag=0 rc=0 sha
   [[ "$3" == tag ]] && had_tag=1
   if [[ -n "$fr" ]]; then
-    _gitwt_fetch_tag "$fr" "$from" || rc=$?
+    _gitwt_fetch_tag "$fr" "$from" "$4" || rc=$?
   else
     rc=2
   fi
@@ -942,10 +950,7 @@ _gitwt_new_local() {
     _gitwt_new_switch "$branch" "$record"
     return
   fi
-  if [[ -n "$record" ]]; then
-    _gitwt_new_drop_stale "$branch" "$record" || return 1
-  fi
-  _gitwt_new_existing "$branch" "" ""
+  _gitwt_new_existing "$branch" "" "" "" "$record"
 }
 
 # NEW-11 to NEW-20: <remote>/<x>.
@@ -1130,25 +1135,31 @@ _gitwt_new_match_remote() {
     _gitwt_new_switch "$branch" "$record"
     return
   fi
-  if [[ -n "$record" ]]; then
-    _gitwt_new_drop_stale "$branch" "$record" || return 1
-  fi
-
   local target="" upstream=""
   if (( behind > 0 )); then
     target="$(git rev-parse "$rref")"
     note="Fast-forwarded '$branch' by $behind commit(s) to '$rname'."
   fi
   (( set_upstream )) && upstream="$rname"
-  _gitwt_new_existing "$branch" "$target" "$note" "$upstream"
+  _gitwt_new_existing "$branch" "$target" "$note" "$upstream" "$record"
 }
 
 # Adds a worktree for existing local <branch>, first moving it to <target-commit> when given
 # (a fast-forward the caller has checked). If adding fails, the branch is put back. Once it's
-# added, prints <note> and sets <upstream> as the branch's upstream, when given.
+# added, prints <note> and sets <upstream> as the branch's upstream, when given. With
+# <stale record>, drops that record first (NEW-2), but only once the new folder is known to
+# be free, so a refused new leaves it as it was.
 _gitwt_new_existing() {
-  local branch="$1" target="$2" note="${3:-}" upstream="${4:-}" wt_dir old
+  local branch="$1" target="$2" note="${3:-}" upstream="${4:-}" stale="${5:-}" wt_dir old
+  if [[ -n "$stale" ]] && _gitwt_is_locked "$stale"; then
+    _gitwt_explain_locked "'$branch' has a worktree record whose folder is gone, but it's locked" "$stale"
+    return 1
+  fi
   wt_dir="$(_gitwt_new_path "$branch")" || return 1
+  if [[ -n "$stale" ]]; then
+    git worktree remove "$stale" || return 1
+    echo "'$branch' had a worktree whose folder is gone; dropped that record: $stale"
+  fi
   old="$(git rev-parse "refs/heads/$branch")"
   if [[ -n "$target" ]]; then
     git update-ref "refs/heads/$branch" "$target" "$old" || return 1
@@ -1211,18 +1222,6 @@ _gitwt_new_path() {
 _gitwt_new_switch() {
   echo "'$1' already has a worktree — switching to it: $2"
   cd "$2" || return 1
-}
-
-# Drops the record of local <branch>'s stale worktree at <path> (NEW-2), so a fresh one can
-# be added. Fails as RM-13 when it's locked.
-_gitwt_new_drop_stale() {
-  local branch="$1" wt_dir="$2"
-  if _gitwt_is_locked "$wt_dir"; then
-    _gitwt_explain_locked "'$branch' has a worktree record whose folder is gone, but it's locked" "$wt_dir"
-    return 1
-  fi
-  git worktree remove "$wt_dir" || return 1
-  echo "'$branch' had a worktree whose folder is gone; dropped that record: $wt_dir"
 }
 
 # -----------------------------------------------------------------------------
@@ -1723,6 +1722,8 @@ _gitwt_move_destination() {
     auto=1
     dest="$(_gitwt_generate_path "$t_branch")" || return 1
   else
+    # ~ as a shell would expand it, for a path that was quoted: '~/x'
+    dest="$(_gitwt_expand_tilde "$dest")"
     [[ "$dest" == /* ]] || dest="$PWD/$dest"
     # The worktree's own folder, however it's written, means it's already there
     if [[ -d "$dest" && "$(_gitwt_physical "$dest")" == "$wt_physical" ]]; then

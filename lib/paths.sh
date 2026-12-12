@@ -13,14 +13,21 @@ _gitwt_is_path() {
   return 1
 }
 
+# Prints <path> with a leading ~ expanded to your home folder, as a shell would expand it
+# unquoted: ~ and ~/x, not ~user.
+_gitwt_expand_tilde() {
+  case "$1" in
+    "~") printf '%s\n' "$HOME" ;;
+    "~/"*) printf '%s\n' "$HOME/${1#"~/"}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
 # Prints <path> as an absolute path, with ~ expanded and . and .. resolved, without
 # following symlinks.
 _gitwt_abs_path() {
-  local p="$1"
-  case "$p" in
-    "~") p="$HOME" ;;
-    "~/"*) p="$HOME/${p#"~/"}" ;;
-  esac
+  local p
+  p="$(_gitwt_expand_tilde "$1")"
   [[ "$p" == /* ]] || p="$PWD/$p"
   _gitwt_normalize_path "$p"
 }
@@ -45,6 +52,14 @@ _gitwt_normalize_path() {
 # Prints the physical path of an existing folder, or nothing.
 _gitwt_physical() {
   [[ -d "$1" ]] && (cd "$1" 2>/dev/null && pwd -P)
+}
+
+# Prints the physical path of a folder that may no longer exist: its parent's physical path
+# plus its name. Prints nothing when the parent doesn't exist either.
+_gitwt_physical_of_gone() {
+  local parent="${1%/*}"
+  parent="$(_gitwt_physical "${parent:-/}")" || return 1
+  [[ -n "$parent" ]] && printf '%s/%s\n' "${parent%/}" "${1##*/}"
 }
 
 # Sets the caller's `rel` to <path> relative to <parent>, when it's inside it.

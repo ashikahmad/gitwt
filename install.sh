@@ -37,7 +37,7 @@ main() {
   INSTALL_DIR="$HOME/.config/gitwt"
   # gitwt.sh last: it needs lib/, so if a copy fails partway, the old gitwt.sh stays in place
   FILES=(lib/args.sh lib/text.sh lib/paths.sh lib/help.txt _gitwt gitwt.sh)
-  SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/#whats-supported"
+  SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/install/#whats-supported"
   TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0
   trap cleanup EXIT
 

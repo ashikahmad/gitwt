@@ -596,10 +596,11 @@ Files gitwt reads:
 `_gitwt` completes:
 
 - subcommands after `gitwt `,
-- for `new`: local branches that don't have a worktree yet, `--from` and `--fetch`, and one `<remote>/` per remote; after `origin/`, `origin`'s branches you don't have locally, one path part at a time. After `--from`, local branches and the `<remote>/` prefixes. Remote branches are never offered by their bare name: type `ori<Tab>` for `origin/`, then the path,
+- for `new`: local branches that don't have a worktree yet, `--from` and `--fetch`, and one `<remote>/` per remote; after `origin/`, `origin`'s branches you don't have locally, one path part at a time. After `--from` (or in `--from=`), local branches and the `<remote>/` prefixes. Once the branch is written, only the flags you haven't used. Remote branches are never offered by their bare name: type `ori<Tab>` for `origin/`, then the path,
 - for `switch`: branches that have a worktree,
 - for `remove` (and `rm`) and `move`: branches that have a worktree, except the main repo's, or worktree folders when the word starts like a path; `--branch` and `--force` for `remove`, and folders for `move`'s second argument,
-- for `list`: `-l`, `--long`, `-s` and `--short`.
+- for `list`: `-l`, `--long`, `-s` and `--short`,
+- for `help`: the commands.
 
 Source it after `compinit` in `~/.zshrc`; the installer adds it at the end, which is after `compinit` in most setups. A `.zshrc` the installer creates runs `compinit` first, and if an existing one doesn't seem to, the installer says how to turn it on. If `compinit` hasn't run yet when it loads (it comes later in `.zshrc`, or a plugin manager defers it), completion is turned on at the first prompt after `compinit` has run, rather than printing an error.
 
