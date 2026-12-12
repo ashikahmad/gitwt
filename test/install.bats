@@ -12,6 +12,14 @@ setup() {
   mkdir -p "$HOME" "$T/bin"
   unset ZDOTDIR
   export SHELL=/bin/zsh
+  # A login shell that reports bash 5. Not /bin/bash: on macOS that's bash 3.2, which the
+  # installer refuses (see _old_bash)
+  NEW_BASH="$T/newbash/bash"
+  mkdir -p "$T/newbash"
+  printf '#!/bin/sh\necho 5.2\n' > "$NEW_BASH"; chmod +x "$NEW_BASH"
+  # Linux unless a test says otherwise (_on_macos), so the installer acts the same on
+  # every machine the tests run on
+  printf '#!/bin/sh\necho Linux\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
   printf '#!/bin/sh\n# fake curl: -fsSL <url> -o <file>\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done\necho "$url" >> "%s/urls"\n[ -n "${FAKE_CURL_FAIL:-}" ] && exit 22\n[ -n "${FAKE_CURL_HTML:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\nrel="${url#*/gitwt/}"; rel="${rel#*/}"\n[ "$rel" = "${FAKE_CURL_BAD:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\ncp "%s/$rel" "$out"\n' "$T" "$REPO_ROOT" > "$T/bin/curl"
   chmod +x "$T/bin/curl"
 }
@@ -148,7 +156,7 @@ install_from_clone() {
   [[ ! -e "$HOME/.bashrc" ]]
 
   rm -f "$HOME/.zshrc"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"
 }
@@ -227,7 +235,7 @@ install_from_clone() {
 
 @test "install: a bash user with only a .zshrc gets bash wired up too" {
   : > "$HOME/.zshrc"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.zshrc"
@@ -291,7 +299,7 @@ install_from_clone() {
 _recognises() {
   rm -rf "$HOME/.config"
   printf '%s\n' "$1" > "$HOME/.bashrc"
-  run env PATH="$T/bin:$PATH" SHELL=/bin/bash bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash"
+  run env PATH="$T/bin:$PATH" SHELL="$NEW_BASH" bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash"
   [[ "$status" == 0 ]] || { echo "install failed for: $1"; echo "$output"; return 2; }
   [[ "$output" == *"already loads gitwt.sh"* ]]
 }
@@ -348,6 +356,7 @@ _recognises() {
 }
 
 @test "install: piped into sh, says to use bash" {
+  sh -c '[ -z "${BASH_VERSION:-}" ]' || skip "sh is bash here (as on macOS), which runs the installer"
   : > "$HOME/.zshrc"
   run env PATH="$T/bin:$PATH" sh -c "cd '$T' && cat '$REPO_ROOT/install.sh' | sh"
   assert_failure 1
@@ -450,7 +459,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 @test "install: on macOS, a bash user's .bash_profile loads gitwt too" {
   _on_macos
   printf 'export PATH="$HOME/bin:$PATH"\n' > "$HOME/.bash_profile"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bash_profile"
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"
@@ -461,7 +470,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 
 @test "install: on macOS with no bash config at all, creates .bash_profile too" {
   _on_macos
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bash_profile"
 }
@@ -469,7 +478,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 @test "install: a .bash_profile that reads .bashrc gets no line of its own" {
   _on_macos
   printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > "$HOME/.bash_profile"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   ! grep -q gitwt "$HOME/.bash_profile"
   run env HOME="$HOME" bash -l -i -c 'type -t gitwt' </dev/null
@@ -479,7 +488,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 @test "install: a line added to .profile loads only in bash, so sh still starts" {
   _on_macos
   printf 'export EDITOR=vi\n' > "$HOME/.profile"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -q 'BASH_VERSION' "$HOME/.profile"
   run env HOME="$HOME" sh -c '. "$HOME/.profile"; echo sh-ok'
@@ -494,15 +503,30 @@ _old_bash() {
   printf '#!/bin/sh\necho 3.2\n' > "$T/oldbash/bash"; chmod +x "$T/oldbash/bash"
 }
 
-# Pipes install.sh into bash with no terminal at all (as in CI), via setsid.
-install_no_tty() {
-  run env PATH="$T/bin:$PATH" "$@" setsid -w bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash" </dev/null
+# Runs <command> in a new session, so it has no terminal at all (as in CI): with setsid
+# where there is one (Linux), else with perl's (macOS has no setsid command).
+_no_tty() {
+  if command -v setsid >/dev/null; then setsid -w "$@"
+  else perl -MPOSIX -e 'POSIX::setsid() != -1 or die "setsid: $!\n"; exec @ARGV or die "$!\n"' -- "$@"
+  fi
 }
 
-# Pipes install.sh into bash inside a terminal, with <answer> typed at the prompt.
+# Pipes install.sh into bash with no terminal at all.
+install_no_tty() {
+  run env PATH="$T/bin:$PATH" "$@" bash -c "$(declare -f _no_tty); _no_tty bash -c \"cd '$T' && cat '$REPO_ROOT/install.sh' | bash\"" </dev/null
+}
+
+# Pipes install.sh into bash inside a terminal, with <answer> typed at the prompt. util-linux's
+# script takes the command with -c; BSD's (macOS) takes it after the file, and sends
+# end-of-input as soon as its input runs out, so there the answer comes after the prompt.
 install_answering() {
   local answer="$1"; shift
-  run bash -c "printf '%s\n' '$answer' | script -qec \"env PATH='$T/bin:$PATH' $* bash -c 'cd $T && cat $REPO_ROOT/install.sh | bash'\" /dev/null"
+  local cmd="env PATH='$T/bin:$PATH' $* bash -c 'cd $T && cat $REPO_ROOT/install.sh | bash'"
+  if script --version 2>/dev/null | grep -q util-linux; then
+    run bash -c "printf '%s\n' '$answer' | script -qec \"$cmd\" /dev/null"
+  else
+    run bash -c "(sleep 1; printf '%s\n' '$answer'; sleep 1) | script -q /dev/null bash -c \"$cmd\""
+  fi
 }
 
 @test "install: bash 3.2 user, answering y, gets gitwt installed" {
@@ -559,7 +583,7 @@ install_answering() {
   assert_success
   refute_output --partial "doesn't support"
   refute_output --partial "Install anyway"
-  install_no_tty SHELL="$(command -v bash)"
+  install_no_tty SHELL="$NEW_BASH"
   assert_success
   refute_output --partial "doesn't support"
   refute_output --partial "Install anyway"

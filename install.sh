@@ -300,11 +300,11 @@ global_compinit() {
 }
 
 # Appends the line that loads <name> to <file>. In ~/.profile, which sh reads too, it
-# only loads in bash.
+# only loads in bash, and not in a bash running as sh (macOS's sh), which can't read it.
 add_line() {
   local file="$1" name="$2" line
   line="source \"\$HOME/.config/gitwt/$name\""
-  [[ "${file##*/}" == .profile ]] && line="[ -n \"\$BASH_VERSION\" ] && . \"\$HOME/.config/gitwt/$name\""
+  [[ "${file##*/}" == .profile ]] && line="[ -n \"\$BASH_VERSION\" ] && ! shopt -oq posix && . \"\$HOME/.config/gitwt/$name\""
   printf '\n# gitwt — git worktree helper\n%s\n' "$line" >> "$file" || fail "could not write to $file."
   green "  $file: added a line to load $name"
 }
