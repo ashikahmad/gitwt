@@ -1,0 +1,74 @@
+# gitwt's help text: `gitwt help` and `gitwt <command> --help` both print from here.
+#
+# Blocks start with a line beginning with @:
+#   @intro                  printed at the top of `gitwt help`
+#   @command <name> [<alias>...]
+#                           one command. Its first line is the summary that `gitwt help`
+#                           lists; the whole block is what `gitwt <command> --help` prints.
+#   @footer                 printed at the end of `gitwt help`
+# Lines starting with # are comments. test/help.bats checks that every command has a block
+# and that every guide link names a page the site has.
+
+@intro
+gitwt — a friendly wrapper around git worktree
+Guide: https://ashikahmad.github.io/gitwt/docs/
+
+Usage: gitwt <command> [args]
+
+Commands:
+@command new
+Make sure a branch has a worktree, then cd into it.
+Usage: gitwt new <branch> [--from <base>] [--fetch]
+  <branch>            your local branch; else the one remote branch of that name,
+                      tracked; else a new branch from the current one
+  <remote>/<branch>   that remote's branch as your local <branch>, created or
+                      fast-forwarded to it; fails if the two have diverged
+  --from <base>       where a new branch starts (new branches only): a branch,
+                      <remote>/<branch>, tag or commit
+  --fetch             fetch first, then use the latest; fails rather than move
+                      a branch that's checked out or has diverged
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-new/
+
+@command switch sw
+cd into a branch's worktree.
+Usage: gitwt switch <branch>      (alias: sw)
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-switch/
+
+@command remove rm
+Remove a worktree, refusing if anything would be lost.
+Usage: gitwt remove <branch or path> [--branch] [--force]      (alias: rm)
+  <path>              a worktree's top folder: . .. or starting with / ./ ../ ~
+  --branch            also delete the branch, if none of its commits would be lost
+  --force             go ahead even if files, or (with --branch) commits, are lost
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-remove/
+
+@command move mv
+Move a worktree to another folder, everything in it as it is.
+Usage: gitwt move <branch or path> [<new path>]      (alias: mv)
+  <path>              a worktree's top folder: . .. or starting with / ./ ../ ~
+  <new path>          where it goes; without it, where gitwt.path puts the branch
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-move/
+
+@command list ls
+Show every worktree: branch, sync, last commit and path.
+Usage: gitwt list [-l | -s]      (alias: ls)
+  -l, --long          also count each worktree's changes (reads every file)
+  -s, --short         branch and path only, no header
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-list/
+
+@command version
+Print the gitwt version.
+Usage: gitwt version      (also: gitwt -v, gitwt --version)
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-version-and-gitwt-help/
+
+@command help
+Print this summary, or one command's help.
+Usage: gitwt help [<command>]      (also: gitwt, -h, --help, gitwt <command> --help)
+More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-version-and-gitwt-help/
+
+@footer
+
+For one command: gitwt <command> --help
+How gitwt works, with common tasks: https://ashikahmad.github.io/gitwt/docs/how-gitwt-works/
+Where worktrees go (gitwt.path): https://ashikahmad.github.io/gitwt/docs/where-worktrees-go/
+Setting them up (.worktreeinclude, setup script): https://ashikahmad.github.io/gitwt/docs/setting-up-new-worktrees/

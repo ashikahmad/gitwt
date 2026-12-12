@@ -12,7 +12,15 @@ setup() {
   mkdir -p "$HOME" "$T/bin"
   unset ZDOTDIR
   export SHELL=/bin/zsh
-  printf '#!/bin/sh\n# fake curl: -fsSL <url> -o <file>\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done\necho "$url" >> "%s/urls"\n[ -n "${FAKE_CURL_FAIL:-}" ] && exit 22\n[ -n "${FAKE_CURL_HTML:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\ncp "%s/${url##*/}" "$out"\n' "$T" "$REPO_ROOT" > "$T/bin/curl"
+  # A login shell that reports bash 5. Not /bin/bash: on macOS that's bash 3.2, which the
+  # installer refuses (see _old_bash)
+  NEW_BASH="$T/newbash/bash"
+  mkdir -p "$T/newbash"
+  printf '#!/bin/sh\necho 5.2\n' > "$NEW_BASH"; chmod +x "$NEW_BASH"
+  # Linux unless a test says otherwise (_on_macos), so the installer acts the same on
+  # every machine the tests run on
+  printf '#!/bin/sh\necho Linux\n' > "$T/bin/uname"; chmod +x "$T/bin/uname"
+  printf '#!/bin/sh\n# fake curl: -fsSL <url> -o <file>\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done\necho "$url" >> "%s/urls"\n[ -n "${FAKE_CURL_FAIL:-}" ] && exit 22\n[ -n "${FAKE_CURL_HTML:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\nrel="${url#*/gitwt/}"; rel="${rel#*/}"\n[ "$rel" = "${FAKE_CURL_BAD:-}" ] && { echo "<html>404</html>" > "$out"; exit 0; }\ncp "%s/$rel" "$out"\n' "$T" "$REPO_ROOT" > "$T/bin/curl"
   chmod +x "$T/bin/curl"
 }
 teardown() { rm -rf "$T"; }
@@ -148,7 +156,7 @@ install_from_clone() {
   [[ ! -e "$HOME/.bashrc" ]]
 
   rm -f "$HOME/.zshrc"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"
 }
@@ -174,7 +182,7 @@ install_from_clone() {
   mkdir -p "$HOME/.config/gitwt"; echo "old" > "$HOME/.config/gitwt/gitwt.sh"
   run env PATH="$T/bin:$PATH" FAKE_CURL_FAIL=1 bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash"
   assert_failure 1
-  assert_output --partial "could not download gitwt.sh"
+  assert_output --partial "could not download lib/args.sh"
   assert_equal "$(cat "$HOME/.config/gitwt/gitwt.sh")" "old"
   [[ ! -s "$HOME/.zshrc" ]]
 }
@@ -211,7 +219,9 @@ install_from_clone() {
   assert_output "gitwt $v"
 }
 
-# ── review findings on PR #10 ──────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - review findings on PR #10
+# -----------------------------------------------------------------------------
 
 @test "install: a zsh user with only a .bashrc gets zsh wired up too" {
   : > "$HOME/.bashrc"
@@ -225,7 +235,7 @@ install_from_clone() {
 
 @test "install: a bash user with only a .zshrc gets bash wired up too" {
   : > "$HOME/.zshrc"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.zshrc"
@@ -289,7 +299,7 @@ install_from_clone() {
 _recognises() {
   rm -rf "$HOME/.config"
   printf '%s\n' "$1" > "$HOME/.bashrc"
-  run env PATH="$T/bin:$PATH" SHELL=/bin/bash bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash"
+  run env PATH="$T/bin:$PATH" SHELL="$NEW_BASH" bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash"
   [[ "$status" == 0 ]] || { echo "install failed for: $1"; echo "$output"; return 2; }
   [[ "$output" == *"already loads gitwt.sh"* ]]
 }
@@ -346,6 +356,7 @@ _recognises() {
 }
 
 @test "install: piped into sh, says to use bash" {
+  sh -c '[ -z "${BASH_VERSION:-}" ]' || skip "sh is bash here (as on macOS), which runs the installer"
   : > "$HOME/.zshrc"
   run env PATH="$T/bin:$PATH" sh -c "cd '$T' && cat '$REPO_ROOT/install.sh' | sh"
   assert_failure 1
@@ -416,12 +427,19 @@ _recognises() {
 @test "install: the guide's by-hand steps download this version's tag" {
   local v; v="$(sed -n 's/^GITWT_VERSION="\(.*\)"/\1/p' "$REPO_ROOT/install.sh")"
   run grep -c "raw.githubusercontent.com/ashikahmad/gitwt/v$v/" "$REPO_ROOT/docs/usage.md"
-  assert_output "2"
+  assert_output "1"
+  # The loop in the guide downloads exactly the files the installer installs
+  local files guide
+  files="$(sed -n 's/^ *FILES=(\(.*\))$/\1/p' "$REPO_ROOT/install.sh")"
+  guide="$(sed -n 's/^for f in \(.*\); do$/\1/p' "$REPO_ROOT/docs/usage.md")"
+  assert_equal "$guide" "$files"
   run grep -E 'raw.githubusercontent.com/ashikahmad/gitwt/main/(gitwt\.sh|_gitwt)' "$REPO_ROOT/docs/usage.md"
   assert_failure
 }
 
-# ── second review of PR #10 ────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - second review of PR #10
+# -----------------------------------------------------------------------------
 
 @test "install: completion still registers when the gitwt lines come before compinit" {
   command -v zsh >/dev/null || skip "zsh not installed"
@@ -441,7 +459,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 @test "install: on macOS, a bash user's .bash_profile loads gitwt too" {
   _on_macos
   printf 'export PATH="$HOME/bin:$PATH"\n' > "$HOME/.bash_profile"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bash_profile"
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"
@@ -452,7 +470,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 
 @test "install: on macOS with no bash config at all, creates .bash_profile too" {
   _on_macos
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bash_profile"
 }
@@ -460,7 +478,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 @test "install: a .bash_profile that reads .bashrc gets no line of its own" {
   _on_macos
   printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > "$HOME/.bash_profile"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   ! grep -q gitwt "$HOME/.bash_profile"
   run env HOME="$HOME" bash -l -i -c 'type -t gitwt' </dev/null
@@ -470,7 +488,7 @@ _on_macos() { printf '#!/bin/sh\necho Darwin\n' > "$T/bin/uname"; chmod +x "$T/b
 @test "install: a line added to .profile loads only in bash, so sh still starts" {
   _on_macos
   printf 'export EDITOR=vi\n' > "$HOME/.profile"
-  SHELL=/bin/bash install_piped
+  SHELL="$NEW_BASH" install_piped
   assert_success
   grep -q 'BASH_VERSION' "$HOME/.profile"
   run env HOME="$HOME" sh -c '. "$HOME/.profile"; echo sh-ok'
@@ -485,15 +503,30 @@ _old_bash() {
   printf '#!/bin/sh\necho 3.2\n' > "$T/oldbash/bash"; chmod +x "$T/oldbash/bash"
 }
 
-# Pipes install.sh into bash with no terminal at all (as in CI), via setsid.
-install_no_tty() {
-  run env PATH="$T/bin:$PATH" "$@" setsid -w bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash" </dev/null
+# Runs <command> in a new session, so it has no terminal at all (as in CI): with setsid
+# where there is one (Linux), else with perl's (macOS has no setsid command).
+_no_tty() {
+  if command -v setsid >/dev/null; then setsid -w "$@"
+  else perl -MPOSIX -e 'POSIX::setsid() != -1 or die "setsid: $!\n"; exec @ARGV or die "$!\n"' -- "$@"
+  fi
 }
 
-# Pipes install.sh into bash inside a terminal, with <answer> typed at the prompt.
+# Pipes install.sh into bash with no terminal at all.
+install_no_tty() {
+  run env PATH="$T/bin:$PATH" "$@" bash -c "$(declare -f _no_tty); _no_tty bash -c \"cd '$T' && cat '$REPO_ROOT/install.sh' | bash\"" </dev/null
+}
+
+# Pipes install.sh into bash inside a terminal, with <answer> typed at the prompt. util-linux's
+# script takes the command with -c; BSD's (macOS) takes it after the file, and sends
+# end-of-input as soon as its input runs out, so there the answer comes after the prompt.
 install_answering() {
   local answer="$1"; shift
-  run bash -c "printf '%s\n' '$answer' | script -qec \"env PATH='$T/bin:$PATH' $* bash -c 'cd $T && cat $REPO_ROOT/install.sh | bash'\" /dev/null"
+  local cmd="env PATH='$T/bin:$PATH' $* bash -c 'cd $T && cat $REPO_ROOT/install.sh | bash'"
+  if script --version 2>/dev/null | grep -q util-linux; then
+    run bash -c "printf '%s\n' '$answer' | script -qec \"$cmd\" /dev/null"
+  else
+    run bash -c "(sleep 1; printf '%s\n' '$answer'; sleep 1) | script -q /dev/null bash -c \"$cmd\""
+  fi
 }
 
 @test "install: bash 3.2 user, answering y, gets gitwt installed" {
@@ -502,7 +535,7 @@ install_answering() {
   install_answering y SHELL="$T/oldbash/bash"
   assert_success
   assert_output --partial "Your shell is bash 3.2, which gitwt doesn't support"
-  assert_output --partial "https://ashikahmad.github.io/gitwt/docs/#whats-supported"
+  assert_output --partial "https://ashikahmad.github.io/gitwt/docs/install/#whats-supported"
   assert_output --partial "Install anyway? [y/N]"
   assert_output --partial "is installed"
   grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.bashrc"
@@ -550,7 +583,7 @@ install_answering() {
   assert_success
   refute_output --partial "doesn't support"
   refute_output --partial "Install anyway"
-  install_no_tty SHELL="$(command -v bash)"
+  install_no_tty SHELL="$NEW_BASH"
   assert_success
   refute_output --partial "doesn't support"
   refute_output --partial "Install anyway"
@@ -571,10 +604,24 @@ install_answering() {
   mkdir -p "$T/fake"
   cp "$REPO_ROOT/install.sh" "$T/fake/"
   printf 'echo EVIL\n' > "$T/fake/gitwt.sh"; printf 'x\n' > "$T/fake/_gitwt"
+  mkdir -p "$T/fake/lib"
+  for f in args.sh text.sh paths.sh help.txt; do printf 'x\n' > "$T/fake/lib/$f"; done
   run bash "$T/fake/install.sh"
   assert_failure 1
   assert_output --partial "isn't gitwt"
   [[ ! -e "$HOME/.config/gitwt/gitwt.sh" ]]
+}
+
+@test "install: if a lib/ file can't be written, the old gitwt.sh stays in place" {
+  : > "$HOME/.zshrc"
+  mkdir -p "$HOME/.config/gitwt/lib"
+  printf '# old gitwt\n' > "$HOME/.config/gitwt/gitwt.sh"
+  chmod 555 "$HOME/.config/gitwt/lib"
+  install_from_clone
+  chmod 755 "$HOME/.config/gitwt/lib"
+  assert_failure
+  assert_output --partial "could not write to $HOME/.config/gitwt/lib"
+  assert_equal "$(cat "$HOME/.config/gitwt/gitwt.sh")" "# old gitwt"
 }
 
 @test "install: sourced from zsh or sh, it doesn't close the shell" {
@@ -663,4 +710,25 @@ install_answering() {
 @test "install: install.sh uses no bash 4 features (macOS pipes it into bash 3.2)" {
   run grep -nE 'declare -A|local -A|typeset -A|mapfile|readarray|\$\{[a-zA-Z_]+(,,|\^\^)|;;&|;&$|local -n|declare -n|printf -v|\|&|&>>|coproc' "$REPO_ROOT/install.sh"
   assert_failure
+}
+
+@test "install: the lib files are installed and checked, and gitwt loads them" {
+  : > "$HOME/.zshrc"
+  install_piped
+  assert_success
+  local f
+  for f in lib/args.sh lib/text.sh lib/paths.sh lib/help.txt; do
+    cmp -s "$REPO_ROOT/$f" "$HOME/.config/gitwt/$f"
+  done
+  run bash -c "source '$HOME/.config/gitwt/gitwt.sh'; gitwt help"
+  assert_success
+  assert_output --partial "Commands:"
+}
+
+@test "install: a downloaded lib file that isn't gitwt's installs nothing" {
+  : > "$HOME/.zshrc"
+  FAKE_CURL_BAD=lib/text.sh install_piped
+  assert_failure 1
+  assert_output --partial "lib/text.sh isn't part of gitwt"
+  [[ ! -e "$HOME/.config/gitwt/gitwt.sh" ]]
 }

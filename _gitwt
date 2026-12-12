@@ -19,6 +19,7 @@ _gitwt() {
         'switch:cd into an existing worktree'
         'sw:cd into an existing worktree (alias for switch)'
         'remove:Remove a worktree'
+        'rm:Remove a worktree (alias for remove)'
         'move:Move a worktree to another folder'
         'mv:Move a worktree to another folder (alias for move)'
         'list:Show all worktrees with sync and changes state'
@@ -32,81 +33,147 @@ _gitwt() {
     args)
       case "${words[2]}" in
         new)       _gitwt_complete_new ;;
-        switch|sw) _gitwt_complete_worktree_branches ;;
-        remove)    _gitwt_complete_remove ;;
+        switch|sw) _gitwt_complete_worktree_branches 0 ;;
+        remove|rm)
+          _gitwt_complete_target && return
+          local used="${words[*]}"
+          [[ "$used" != *"--branch"* ]] && compadd -- --branch
+          [[ "$used" != *"--force"* ]] && compadd -- --force ;;
         list|ls)
           (( CURRENT == 3 )) && compadd -- -l --long -s --short ;;
         move|mv)
-          if (( CURRENT == 3 )); then _gitwt_complete_movable_branches
+          if (( CURRENT == 3 )); then _gitwt_complete_target
           elif (( CURRENT == 4 )); then _files -/
           fi ;;
+        help)
+          (( CURRENT == 3 )) && _gitwt_complete_help ;;
       esac
       ;;
   esac
 }
 
-# `new` — suggest existing branches without worktrees, plus --from / --fetch flags
-_gitwt_complete_new() {
-  local -a flags checked_out all_branches available
+# `remove` and `move`: branches with a worktree, except the main repo's, which can't be
+# removed or moved. A word written as a path (./ ../ / ~) gets those worktrees' folders.
+# Returns 0 when it completed a path.
+_gitwt_complete_target() {
+  if [[ "$PREFIX" == (.|..|/|./|../|\~)* ]]; then
+    if [[ "$PREFIX" == (/|\~)* ]]; then
+      local -a dirs
+      dirs=("${(@f)$(git worktree list --porcelain 2>/dev/null \
+        | awk '/^worktree / { n++; if (n > 1) print substr($0, 10) }')}")
+      dirs=("${(@)dirs:#}")
+      [[ "$PREFIX" == \~* ]] && dirs=("${(@)dirs/#$HOME/~}")
+      (( ${#dirs} )) && compadd -Q -- "${dirs[@]}"
+    else
+      _files -/
+    fi
+    return 0
+  fi
+  _gitwt_complete_worktree_branches 1
+  return 1
+}
 
-  # If the previous word is --from, complete with local branch names
-  if [[ "${words[-2]}" == "--from" ]]; then
-    all_branches=("${(@f)$(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)}")
-    compadd -a all_branches
+# Branches with a live worktree; with <skip_main> 1, not the main repo's.
+_gitwt_complete_worktree_branches() {
+  local -a branches
+  branches=("${(@f)$(git worktree list --porcelain 2>/dev/null | awk -v skip="$1" '
+    /^worktree / { n++; path = substr($0, 10) }
+    /^branch /   { if (skip == 1 && n == 1) next; b = substr($0, 8); sub(/^refs\/heads\//, "", b); print b }
+  ')}")
+  branches=("${(@)branches:#}")
+  (( ${#branches} )) && compadd -a branches
+}
+
+# `help`: the commands it can explain, by their full names.
+_gitwt_complete_help() {
+  compadd -- new switch remove move list version help
+}
+
+# `new`: local branches without a worktree, --from and --fetch, and one <remote>/ per
+# remote; after <remote>/, that remote's branches you don't have locally. After --from or in
+# --from=: local branches and <remote>/ prefixes, then that remote's branches. Never tags, and
+# never a remote's branches by their bare name: type ori<Tab> for origin/, then the path. Once
+# the branch is written, only the flags not used yet.
+_gitwt_complete_new() {
+  local -a flags checked_out local_branches available
+  local i named=0
+
+  local_branches=("${(@f)$(git for-each-ref --format='%(refname:lstrip=2)' refs/heads 2>/dev/null)}")
+  local_branches=("${(@)local_branches:#}")
+
+  if [[ "$PREFIX" == --from=* ]]; then
+    IPREFIX+="--from=" PREFIX="${PREFIX#--from=}"
+    _gitwt_complete_branches_or_remote 0 "${local_branches[@]}"
+    return
+  fi
+  if [[ "${words[CURRENT-1]}" == "--from" ]]; then
+    _gitwt_complete_branches_or_remote 0 "${local_branches[@]}"
     return
   fi
 
-  # Suggest existing branches that don't already have a worktree
-  checked_out=("${(@f)$(git worktree list --porcelain 2>/dev/null \
-    | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }')}")
-  all_branches=("${(@f)$(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)}")
-
-  local b c skip
-  for b in "${all_branches[@]}"; do
-    skip=0
-    for c in "${checked_out[@]}"; do
-      [[ "$b" == "$c" ]] && skip=1 && break
-    done
-    (( skip )) || available+=("$b")
+  # Has the branch been written already? (Words after `new`, not counting flags or --from's value)
+  for (( i = 3; i < CURRENT; i++ )); do
+    if [[ "${words[i]}" == --from ]]; then (( i++ ))
+    elif [[ "${words[i]}" != -* ]]; then named=1
+    fi
   done
-  [[ ${#available[@]} -gt 0 ]] && compadd -a available
 
-  # Suggest flags not already used
+  if (( ! named )); then
+    checked_out=("${(@f)$(git worktree list --porcelain 2>/dev/null \
+      | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }')}")
+    available=("${(@)local_branches:|checked_out}")
+    _gitwt_complete_branches_or_remote 1 "${available[@]}" && return
+  fi
+
   local used="${words[*]}"
   [[ "$used" != *"--from"* ]] && flags+=(--from)
   [[ "$used" != *"--fetch"* ]] && flags+=(--fetch)
-  [[ ${#flags[@]} -gt 0 ]] && compadd -a flags
+  (( ${#flags} )) && compadd -a flags
 }
 
-# `move` — branches with a worktree, except the main repo's, which can't be moved
-_gitwt_complete_movable_branches() {
-  local -a branches
-  branches=("${(@f)$(git worktree list --porcelain 2>/dev/null \
-    | awk '/^worktree / { n++ } n > 1 && /^branch / { sub(/^refs\/heads\//, "", $2); print $2 }')}")
-  compadd -a branches
+# Completes the given local branches plus one "<remote>/" per remote. Once the word starts
+# with <remote>/, completes that remote's branches instead, one path part at a time, and
+# returns 0. With <only_new> 1, remote branches you already have locally (the caller's
+# `local_branches`) are left out.
+_gitwt_complete_branches_or_remote() {
+  local only_new="$1"; shift
+  local -a remotes prefixes refs
+  local r remote=""
+
+  remotes=("${(@f)$(git remote 2>/dev/null)}")
+  remotes=("${(@)remotes:#}")
+  for r in "${remotes[@]}"; do
+    [[ "$PREFIX" == "$r/"* && ${#r} -gt ${#remote} ]] && remote="$r"
+  done
+
+  if [[ -n "$remote" ]]; then
+    _gitwt_remote_branch_names "$remote" "${remotes[@]}"
+    refs=("${reply[@]}")
+    (( only_new )) && refs=("${(@)refs:|local_branches}")
+    refs=("${(@)refs/#/$remote/}")
+    (( ${#refs} )) && _multi_parts / refs
+    return 0
+  fi
+
+  (( $# )) && compadd -- "$@"
+  prefixes=("${(@)remotes/%//}")
+  (( ${#prefixes} )) && compadd -S '' -- "${prefixes[@]}"
+  return 1
 }
 
-# `switch` — complete from branches that have a live worktree
-_gitwt_complete_worktree_branches() {
-  local -a branches
-
-  branches=("${(@f)$(git worktree list --porcelain 2>/dev/null \
-    | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }')}")
-
-  compadd -a branches
-}
-
-# `remove` — worktree branches + --branch flag
-_gitwt_complete_remove() {
-  local -a branches
-
-  branches=("${(@f)$(git worktree list --porcelain 2>/dev/null \
-    | awk '/^branch / { sub(/^refs\/heads\//, "", $2); print $2 }')}")
-
-  compadd -a branches
-
-  local used="${words[*]}"
-  [[ "$used" != *"--branch"* ]] && compadd -- --branch
+# Sets reply to <remote>'s branch names without the remote (feature/x for origin/feature/x),
+# leaving out HEAD and the branches of any other remote listed after it whose name starts
+# with <remote>/ (with remotes "up" and "up/stream", up/stream/x is up/stream's).
+_gitwt_remote_branch_names() {
+  local remote="$1" r
+  shift
+  local -a refs
+  refs=("${(@f)$(git for-each-ref --format='%(refname)' "refs/remotes/$remote" 2>/dev/null)}")
+  for r in "$@"; do
+    [[ "$r" == "$remote/"* ]] && refs=("${(@)refs:#refs/remotes/$r/*}")
+  done
+  refs=("${(@)refs#refs/remotes/$remote/}")
+  reply=("${(@)${(@)refs:#HEAD}:#}")
 }
 
 # compdef only exists once compinit has run. If it hasn't yet (this file sourced before

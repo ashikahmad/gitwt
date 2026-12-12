@@ -29,7 +29,9 @@ approve_hook() {
   git config gitwt.postCreateApproved "$(git hash-object --no-filters .gitwt/post-create)"
 }
 
-# ── .worktreeinclude ───────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - .worktreeinclude
+# -----------------------------------------------------------------------------
 
 @test "include: copies listed ignored files, keeping folders and spaces" {
   ignore_and_include .env "config/*.json" "my file.txt"
@@ -121,12 +123,14 @@ approve_hook() {
   run "$GITWT_RUNNER" new feat </dev/null
   assert_failure 1
   assert_output --partial "could not copy 'config/local.json'"
-  assert_output --partial "could not copy 1 file(s)"
+  assert_output --partial "Error: worktree added, but 1 file(s) listed in .worktreeinclude weren't copied"
   assert_output --partial "Copied 1 file(s)"
   assert_output --partial "__PWD__:$WT"
 }
 
-# ── post-create hook ───────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - post-create hook
+# -----------------------------------------------------------------------------
 
 @test "hook: unapproved script does not run without a terminal" {
   add_hook 'touch hook-ran'
@@ -183,7 +187,9 @@ approve_hook() {
   refute_output --partial "post-create"
 }
 
-# ── gitwt.postCreate ───────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
+# MARK: - gitwt.postCreate
+# -----------------------------------------------------------------------------
 
 # Commits an executable script at the given path with the given body.
 add_script() {
