@@ -1,0 +1,14 @@
+{
+  "name": "gitwt",
+  "description": "gitwt's agent skill, as a Claude Code plugin",
+  "owner": {
+    "name": "Ashik Uddin Ahmad"
+  },
+  "plugins": [
+    {
+      "name": "gitwt",
+      "source": "./",
+      "description": "A skill for using gitwt (git worktrees by branch name) safely from Claude Code, and for setting it up"
+    }
+  ]
+}

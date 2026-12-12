@@ -10,7 +10,7 @@ setup() {
   T="$(mktemp -d)"
   export HOME="$T/home"
   mkdir -p "$HOME" "$T/bin"
-  unset ZDOTDIR
+  unset ZDOTDIR CLAUDE_CONFIG_DIR
   export SHELL=/bin/zsh
   # A login shell that reports bash 5. Not /bin/bash: on macOS that's bash 3.2, which the
   # installer refuses (see _old_bash)
@@ -731,4 +731,124 @@ install_answering() {
   assert_failure 1
   assert_output --partial "lib/text.sh isn't part of gitwt"
   [[ ! -e "$HOME/.config/gitwt/gitwt.sh" ]]
+}
+
+# --- the agent skill ---------------------------------------------------------------
+
+SKILL="skills/gitwt/SKILL.md"
+
+@test "install: --skill, piped, downloads the agent skill from the version tag and installs it" {
+  : > "$HOME/.zshrc"
+  run env PATH="$T/bin:$PATH" bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash -s -- --skill"
+  assert_success
+  assert_output --partial "Agent skill in $HOME/.claude/skills/gitwt:"
+  assert_output --partial "SKILL.md: installed"
+  local v; v="$(sed -n 's/^GITWT_VERSION="\(.*\)"/\1/p' "$REPO_ROOT/install.sh")"
+  run cat "$T/urls"
+  assert_line "https://raw.githubusercontent.com/ashikahmad/gitwt/v$v/$SKILL"
+  cmp -s "$REPO_ROOT/$SKILL" "$HOME/.claude/skills/gitwt/SKILL.md"
+  grep -qxF 'source "$HOME/.config/gitwt/gitwt.sh"' "$HOME/.zshrc"
+}
+
+@test "install: --skill from a clone copies the skill without downloading" {
+  : > "$HOME/.zshrc"
+  run env PATH="$T/bin:$PATH" bash "$REPO_ROOT/install.sh" --skill
+  assert_success
+  [[ ! -e "$T/urls" ]]
+  cmp -s "$REPO_ROOT/$SKILL" "$HOME/.claude/skills/gitwt/SKILL.md"
+}
+
+@test "install: without --skill or Claude Code, the skill isn't downloaded or mentioned" {
+  : > "$HOME/.zshrc"
+  install_piped
+  assert_success
+  refute_output --partial "skill"
+  [[ ! -e "$HOME/.claude" ]]
+  run cat "$T/urls"
+  refute_output --partial "SKILL.md"
+}
+
+@test "install: Claude Code set up but no terminal: no skill, no question, says how to add it" {
+  mkdir -p "$HOME/.claude"
+  install_no_tty SHELL=/bin/zsh
+  assert_success
+  refute_output --partial "[y/N]"
+  assert_output --partial "run the install again with --skill"
+  [[ ! -e "$HOME/.claude/skills/gitwt" ]]
+}
+
+@test "install: an installed skill is updated without --skill or a question" {
+  : > "$HOME/.zshrc"
+  mkdir -p "$HOME/.claude/skills/gitwt"
+  echo "old" > "$HOME/.claude/skills/gitwt/SKILL.md"
+  install_piped
+  assert_success
+  refute_output --partial "[y/N]"
+  assert_output --partial "SKILL.md: updated"
+  cmp -s "$REPO_ROOT/$SKILL" "$HOME/.claude/skills/gitwt/SKILL.md"
+  install_piped
+  assert_output --partial "SKILL.md: already up to date"
+  refute_output --partial "run the install again with --skill"
+}
+
+@test "install: a skill linked to a clone is left as a link" {
+  : > "$HOME/.zshrc"
+  mkdir -p "$HOME/.claude/skills/gitwt"
+  echo "mine" > "$T/SKILL.md"
+  ln -s "$T/SKILL.md" "$HOME/.claude/skills/gitwt/SKILL.md"
+  install_piped
+  assert_success
+  assert_output --partial "SKILL.md: a link to $T/SKILL.md, left as is"
+  [[ -L "$HOME/.claude/skills/gitwt/SKILL.md" && "$(cat "$T/SKILL.md")" == mine ]]
+}
+
+@test "install: CLAUDE_CONFIG_DIR says where Claude Code's skills go" {
+  : > "$HOME/.zshrc"
+  run env PATH="$T/bin:$PATH" CLAUDE_CONFIG_DIR="$T/claude" bash "$REPO_ROOT/install.sh" --skill
+  assert_success
+  cmp -s "$REPO_ROOT/$SKILL" "$T/claude/skills/gitwt/SKILL.md"
+  [[ ! -e "$HOME/.claude" ]]
+}
+
+@test "install: Claude Code set up, answering y, installs the skill too" {
+  command -v script >/dev/null || skip "script not installed"
+  mkdir -p "$HOME/.claude"
+  install_answering y SHELL=/bin/zsh
+  assert_success
+  assert_output --partial "Install it too, in $HOME/.claude/skills/gitwt? [y/N]"
+  assert_output --partial "SKILL.md: installed"
+  cmp -s "$REPO_ROOT/$SKILL" "$HOME/.claude/skills/gitwt/SKILL.md"
+}
+
+@test "install: Claude Code set up, answering n or just Enter, installs gitwt without the skill" {
+  command -v script >/dev/null || skip "script not installed"
+  local answer
+  for answer in n ""; do
+    rm -rf "$HOME" "$T/urls"; mkdir -p "$HOME/.claude"
+    install_answering "$answer" SHELL=/bin/zsh
+    assert_success
+    assert_output --partial "[y/N]"
+    assert_output --partial "is installed"
+    refute_output --partial "run the install again with --skill"
+    [[ -f "$HOME/.config/gitwt/gitwt.sh" && ! -e "$HOME/.claude/skills/gitwt" ]]
+    run cat "$T/urls"
+    refute_output --partial "SKILL.md"
+  done
+}
+
+@test "install: an unknown option installs nothing and names --skill" {
+  : > "$HOME/.zshrc"
+  run env PATH="$T/bin:$PATH" bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash -s -- --skil"
+  assert_failure 1
+  assert_output --partial "unknown option '--skil'. Nothing was installed."
+  assert_output --partial "--skill"
+  [[ ! -e "$T/urls" && ! -e "$HOME/.config/gitwt" ]]
+}
+
+@test "install: a downloaded skill that isn't gitwt's installs nothing" {
+  : > "$HOME/.zshrc"
+  run env PATH="$T/bin:$PATH" FAKE_CURL_BAD="$SKILL" bash -c "cd '$T' && cat '$REPO_ROOT/install.sh' | bash -s -- --skill"
+  assert_failure 1
+  assert_output --partial "isn't gitwt's agent skill"
+  [[ ! -e "$HOME/.config/gitwt/gitwt.sh" && ! -e "$HOME/.claude/skills/gitwt" ]]
 }

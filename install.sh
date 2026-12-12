@@ -5,9 +5,14 @@
 #   curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash
 # From a clone:
 #   bash install.sh
+# With --skill (piped: ... | bash -s -- --skill), also installs gitwt's agent skill for
+# Claude Code.
 #
 # Puts gitwt.sh, _gitwt and lib/ in ~/.config/gitwt/ and adds the lines that load them to
 # ~/.zshrc and/or ~/.bashrc. Running it again updates gitwt and adds nothing twice.
+# The agent skill goes in ~/.claude/skills/gitwt/: with --skill, or if it's there already
+# (to update it), or if the user says yes when asked (only when ~/.claude exists and
+# there's a terminal).
 # Without a clone it downloads the files for this version's tag; set GITWT_REF to a
 # branch or tag to install something else, e.g. GITWT_REF=main.
 #
@@ -37,21 +42,27 @@ main() {
   INSTALL_DIR="$HOME/.config/gitwt"
   # gitwt.sh last: it needs lib/, so if a copy fails partway, the old gitwt.sh stays in place
   FILES=(lib/args.sh lib/text.sh lib/paths.sh lib/help.txt _gitwt gitwt.sh)
+  # The agent skill, for Claude Code; installed only when wanted (see choose_skill)
+  SKILL_FILES=(skills/gitwt/SKILL.md)
+  SKILL_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gitwt"
   SUPPORT_URL="https://ashikahmad.github.io/gitwt/docs/install/#whats-supported"
-  TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0
+  TMP_DIR="" LOCK_DIR="" PARTIAL="" OLD_BASH=0 WANT_SKILL=0 SKILL_ASKED=0
   trap cleanup EXIT
 
   setup_output
+  read_options "$@"
 
   bold "==> Installing gitwt"
   echo ""
 
   confirm_shell
+  choose_skill
 
   find_source "$ref"
   mkdir -p "$INSTALL_DIR" || fail "could not create $INSTALL_DIR."
   take_lock
   install_files
+  install_skill
   wire_shells
   finish
 }
@@ -91,6 +102,16 @@ shell_quote() {
   if [[ "$1" =~ ^[A-Za-z0-9_./~+-]+$ ]]; then printf '%s' "$1"; else printf '%q' "$1"; fi
 }
 
+read_options() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --skill) WANT_SKILL=1 ;;
+      *) fail "unknown option '$a'. Nothing was installed. The one option is --skill, which also installs gitwt's agent skill for Claude Code." ;;
+    esac
+  done
+}
+
 # -----------------------------------------------------------------------------
 # MARK: - where the files come from
 # -----------------------------------------------------------------------------
@@ -127,6 +148,10 @@ check_files() {
       lib/help.txt) grep -q '^gitwt ' "$1/$f" || fail "$1/$f isn't gitwt's help. $2" ;;
     esac
   done
+  (( WANT_SKILL )) || return 0
+  for f in "${SKILL_FILES[@]}"; do
+    [[ -f "$1/$f" ]] && grep -q '^name: gitwt$' "$1/$f" || fail "$1/$f isn't gitwt's agent skill. $2"
+  done
 }
 
 # Sets SOURCE_DIR: a clone, if gitwt.sh and _gitwt sit next to this script (followed
@@ -152,7 +177,9 @@ find_source() {
   else
     echo "From: $RAW_URL"
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gitwt-install.XXXXXX")" || fail "could not create a temporary folder."
-    for f in "${FILES[@]}"; do
+    local all=("${FILES[@]}")
+    (( WANT_SKILL )) && all+=("${SKILL_FILES[@]}")
+    for f in "${all[@]}"; do
       mkdir -p "$(dirname "$TMP_DIR/$f")" || fail "could not create a temporary folder."
       fetch "$RAW_URL/$f" "$TMP_DIR/$f" \
         || fail "could not download $f from $RAW_URL. Check your connection, and that '$ref' is a gitwt branch or tag."
@@ -186,38 +213,54 @@ take_lock() {
 }
 
 install_files() {
-  local f src dest existed
-  local clone=0
+  local f clone=0
   # A git clone at ~/.config/gitwt (or a link to one): updating its files by hand would
   # leave the clone with changes, so leave them to git.
   [[ -e "$INSTALL_DIR/.git" ]] && clone=1
 
   echo "Files in $INSTALL_DIR:"
   for f in "${FILES[@]}"; do
-    src="$SOURCE_DIR/$f" dest="$INSTALL_DIR/$f"
-    if [[ -e "$dest" && "$src" -ef "$dest" ]]; then
-      # Running from a clone at ~/.config/gitwt, or with the files symlinked to it
-      green "  $f: already the same file, left as is"
-    elif [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
-      green "  $f: already up to date"
-    elif [[ -L "$dest" && -e "$dest" ]]; then
-      yellow "  $f: a link to $(readlink "$dest"), left as is. To update it, update that copy, or delete the link and run this again."
-    elif (( clone )); then
-      yellow "  $f: part of a git clone, left as is. To update it: git -C $(shell_quote "$INSTALL_DIR") pull"
-    else
-      existed=0
-      [[ -e "$dest" ]] && existed=1
-      # Copy next to it, then rename over it: works even when the old file is read-only
-      # (A link to nothing, say to a deleted clone, is replaced too.)
-      PARTIAL="$dest.new.$$"
-      mkdir -p "$(dirname "$dest")" || fail "could not create $(dirname "$dest")."
-      cp "$src" "$PARTIAL" || fail "could not write to $(dirname "$dest")."
-      mv -f "$PARTIAL" "$dest" || fail "could not replace $dest."
-      PARTIAL=""
-      if (( existed )); then green "  $f: updated"; else green "  $f: installed"; fi
-    fi
+    install_file "$SOURCE_DIR/$f" "$INSTALL_DIR/$f" "$f" "$clone"
   done
   echo ""
+}
+
+install_skill() {
+  local f name
+  (( WANT_SKILL )) || return 0
+  echo "Agent skill in $SKILL_DIR:"
+  for f in "${SKILL_FILES[@]}"; do
+    name="${f#skills/gitwt/}"
+    install_file "$SOURCE_DIR/$f" "$SKILL_DIR/$name" "$name" 0
+  done
+  echo ""
+}
+
+# Copies <src> to <dest>, unless it's already there, a link to another copy, or (when
+# <clone> is 1) part of a git clone. <label> names it in what's printed.
+install_file() {
+  local src="$1" dest="$2" f="$3" clone="$4" existed
+  if [[ -e "$dest" && "$src" -ef "$dest" ]]; then
+    # Running from a clone at ~/.config/gitwt, or with the files symlinked to it
+    green "  $f: already the same file, left as is"
+  elif [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
+    green "  $f: already up to date"
+  elif [[ -L "$dest" && -e "$dest" ]]; then
+    yellow "  $f: a link to $(readlink "$dest"), left as is. To update it, update that copy, or delete the link and run this again."
+  elif (( clone )); then
+    yellow "  $f: part of a git clone, left as is. To update it: git -C $(shell_quote "$INSTALL_DIR") pull"
+  else
+    existed=0
+    [[ -e "$dest" ]] && existed=1
+    # Copy next to it, then rename over it: works even when the old file is read-only
+    # (A link to nothing, say to a deleted clone, is replaced too.)
+    PARTIAL="$dest.new.$$"
+    mkdir -p "$(dirname "$dest")" || fail "could not create $(dirname "$dest")."
+    cp "$src" "$PARTIAL" || fail "could not write to $(dirname "$dest")."
+    mv -f "$PARTIAL" "$dest" || fail "could not replace $dest."
+    PARTIAL=""
+    if (( existed )); then green "  $f: updated"; else green "  $f: installed"; fi
+  fi
 }
 
 # -----------------------------------------------------------------------------
@@ -416,6 +459,29 @@ confirm_shell() {
   esac
 }
 
+# Decides whether to install the agent skill too: yes with --skill, or when it's installed
+# already (so it's updated). Otherwise, if Claude Code is set up (its folder exists) and
+# there's a terminal, ask (Enter means no). Without a terminal, finish says how to add it.
+choose_skill() {
+  local answer
+  (( WANT_SKILL )) && return 0
+  if [[ -e "$SKILL_DIR/SKILL.md" || -L "$SKILL_DIR/SKILL.md" ]]; then
+    WANT_SKILL=1
+    return 0
+  fi
+  [[ -d "${SKILL_DIR%/skills/gitwt}" ]] || return 0
+  (: </dev/tty) 2>/dev/null || return 0
+  SKILL_ASKED=1
+  echo "gitwt has a skill that helps Claude Code use gitwt and set it up."
+  printf 'Install it too, in %s? [y/N] ' "$(shell_quote "$SKILL_DIR")"
+  answer=""
+  read -r answer </dev/tty || true
+  case "$answer" in
+    [yY]|[yY][eE][sS]) WANT_SKILL=1 ;;
+  esac
+  echo ""
+}
+
 # Wires up the login shell if it's zsh or bash, creating its config if missing, and
 # the other one if its config exists.
 wire_shells() {
@@ -461,6 +527,11 @@ finish() {
   if [[ -n "$WIRED_BASHRC" ]]; then echo "  source $(shell_quote "$WIRED_BASHRC")    # in bash"; fi
   echo ""
   echo "Then try:  gitwt help"
+  # Claude Code is set up, but there was no terminal to ask about the skill
+  if (( ! WANT_SKILL && ! SKILL_ASKED )) && [[ -d "${SKILL_DIR%/skills/gitwt}" ]]; then
+    echo ""
+    echo "To add gitwt's agent skill for Claude Code, run the install again with --skill."
+  fi
 }
 
 main "$@"
