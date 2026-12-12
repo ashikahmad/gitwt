@@ -113,6 +113,7 @@ permalink: /
   .feature h3 { margin: 0 0 4px; font-size: 16px; font-family: var(--mono); }
   .feature h3 .plain { font-family: var(--sans); }
   .feature p { margin: 0; color: var(--muted); font-size: 15px; }
+  .feature.wide { grid-column: 1 / -1; }
 
   .install { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
   .install .term pre { font-size: 14px; }
@@ -235,6 +236,7 @@ To remove it anyway and lose them: gitwt remove feature/dark-mode --force</pre>
         <div class="feature"><h3><span class="plain">New worktree setup</span></h3><p>Copy ignored files such as <code>.env</code> with <code>.worktreeinclude</code>, and run your setup script once you've approved it.</p></div>
         <div class="feature"><h3><span class="plain">Custom paths</span></h3><p>Put worktrees where you like with a <code>gitwt.path</code> template, per repo or for all repos.</p></div>
         <div class="feature"><h3><span class="plain">Zsh completion</span></h3><p>Commands, branches and flags complete with <kbd>Tab</kbd>.</p></div>
+        <div class="feature wide"><h3><span class="plain">Ready for AI agents</span></h3><p>gitwt never asks a question, and a refused command changes nothing and prints what to run instead, so coding agents can use it as you do. Its agent skill shows Claude Code and other agents how to run gitwt safely and set it up your way, asking you first. <a href="docs/using-gitwt-with-ai-agents/">Get the skill</a>.</p></div>
       </div>
     </div>
   </section>
@@ -251,6 +253,7 @@ To remove it anyway and lose them: gitwt remove feature/dark-mode --force</pre>
           <li><strong>Needs:</strong> git 2.18 or newer, and curl or wget to install.</li>
           <li>Tab-completion is for zsh. Want it in bash? <a href="https://github.com/ashikahmad/gitwt/issues/11">👍 the issue</a>; the count decides whether it gets built.</li>
           <li>To read the script first, install from a clone, or install by hand: <a href="docs/install/">the guide</a>.</li>
+          <li>Use Claude Code? Add <code>-s -- --skill</code> after <code>bash</code> to install <a href="docs/using-gitwt-with-ai-agents/">gitwt's agent skill</a> too, or the installer asks.</li>
         </ul>
       </div>
       <div class="term">

@@ -35,7 +35,7 @@ With raw git you'd need to `git checkout develop && git pull && git checkout -b 
 - **Custom worktree paths** — choose where new worktrees go with a `gitwt.path` template, per repo or for all repos
 - **New worktree setup** — copy ignored files such as `.env` and run a setup script automatically
 - **Zsh tab-completion** via the included `_gitwt` completion script
-- **An agent skill** that helps Claude Code and other AI agents use gitwt safely and set it up your way; see [Using gitwt with AI agents](docs/usage.md#using-gitwt-with-ai-agents)
+- **An agent skill** that helps Claude Code and other AI agents use gitwt safely and set it up your way; see [With AI agents](#with-ai-agents)
 
 ---
 
@@ -75,6 +75,20 @@ Put worktrees somewhere else:
 ```bash
 git config --global gitwt.path '~/worktrees/{repo}/{slug}'
 ```
+
+---
+
+## With AI agents
+
+gitwt never asks a question, and a refused command changes nothing and prints what to run instead, so coding agents can use it as you do. Its **agent skill** shows Claude Code, and other agents that read [Agent Skills](https://agentskills.io/), how to run gitwt safely and how to set it up your way, asking you first.
+
+In Claude Code:
+
+```text
+/plugin install gitwt --marketplace ashikahmad/gitwt
+```
+
+Or install it with gitwt: `curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash -s -- --skill`. To copy it by hand for another agent, or to make `claude --worktree` use gitwt, see [Using gitwt with AI agents](docs/usage.md#using-gitwt-with-ai-agents).
 
 ---
 
