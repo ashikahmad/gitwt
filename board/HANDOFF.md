@@ -1,16 +1,16 @@
 # gitwt handoff
 
-Written 2026-11-06, updated 2026-12-12 while preparing v0.3.0, so the next session can carry on without the conversation. The board ([`kanban.md`](kanban.md), [read-only view](https://ashikahmad.github.io/Kanban.md/app/?board=https://github.com/ashikahmad/gitwt/blob/dev/board/kanban.md)) has the detail for every task; this file is the map.
+Written 2026-11-06, updated 2026-12-13 after releasing v0.3.0, so the next session can carry on without the conversation. The board ([`kanban.md`](kanban.md), [read-only view](https://ashikahmad.github.io/Kanban.md/app/?board=https://github.com/ashikahmad/gitwt/blob/dev/board/kanban.md)) has the detail for every task; this file is the map.
 
 ## Where things stand
 
 | | |
 |---|---|
-| Released | **v0.2.0** on `main` (`0e13fd4`, PR #6), tag `v0.2.0`, [GitHub release](https://github.com/ashikahmad/gitwt/releases/tag/v0.2.0) |
-| Site | https://ashikahmad.github.io/gitwt/ deployed from `main` by `.github/workflows/pages.yml` (first run succeeded) |
-| Next | **v0.3.0**, merged into `dev` (PR #15, `20e2d23`): every command rewritten to the behaviour spec ([`docs/behaviour.md`](../docs/behaviour.md)), plus the site's [playground](https://ashikahmad.github.io/gitwt/playground/) (live after the release). Version already 0.3.0 in `gitwt.sh`, `install.sh` and the guide. Left: release PR `dev` → `main`, then the owner publishes the release with tag `v0.3.0` |
-| `dev` | `main` plus v0.3.0 (PR #15) and board updates. `dev` → `main` releases it |
-| Open PRs | none. Drafts #13 (remote branches) and #14 (the spec) were closed, replaced by #15 |
+| Released | **v0.3.0** on `main` (`32e9e96`, PR #16), tag `v0.3.0`, [GitHub release](https://github.com/ashikahmad/gitwt/releases/tag/v0.3.0). Before it, v0.2.0 (`0e13fd4`, PR #6) |
+| Site | https://ashikahmad.github.io/gitwt/ deployed from `main` by `.github/workflows/pages.yml`; the v0.3.0 deploy succeeded and `/`, `/docs/`, `/docs/install/` and `/playground/` load |
+| Next | Nothing in progress. Candidates: `feat/agent-skill` (below), TASK-015's CI, TASK-039 |
+| `dev` | the same as `main` (`32e9e96`) apart from board updates |
+| Open PRs | none |
 | Tests | 387, all pass in bash 5.3 and zsh 5.9 on macOS, where 2 skip (`sh` is bash; no `/dev/shm`) (`./run_tests.sh`, then `GITWT_TEST_SHELL=zsh ./run_tests.sh`; ~4 min each) |
 | Waiting | `feat/agent-skill` (local, not pushed): an agent skill, Claude Code plugin files and `install.sh --skill`. Planned for after v0.3.0 |
 | Issues | [#11](https://github.com/ashikahmad/gitwt/issues/11) bash tab-completion, a `vote` issue (TASK-037) |
@@ -24,8 +24,7 @@ Then move TASK-034 and TASK-036 to Done. Verified already: the release and tag p
 
 ## Notes for the next release
 
-- **v0.3.0 is the first release made of several files.** The installer downloads `lib/*.sh` and `lib/help.txt` as well as `gitwt.sh` and `_gitwt`. Checked from the pushed branch with `GITWT_REF=impl/behaviour` into a scratch `HOME`: a fresh install and an upgrade over 0.2.0 both got all six files, identical to the branch. Check again from the tag after releasing.
-- Release notes for v0.3.0 should list what changes for 0.2.0 users: `new x` tracks a remote branch of that name; new branches get no upstream; `switch` takes a branch only; `remove --branch` refuses to lose commits (squash-merged branches need `--force`); unknown options and extra arguments fail.
+- Releases are several files since v0.3.0: the installer downloads `lib/*.sh` and `lib/help.txt` as well as `gitwt.sh` and `_gitwt`. After v0.3.0 was published, the real one-liner into a scratch `HOME` installed all six files identical to the tag, both fresh and as an upgrade over 0.2.0 (no duplicate `.zshrc` lines); gitwt ran in zsh and bash 5. Repeat that check after each release.
 
 - Release by PR `dev` → `main`, then tag `vX.Y.Z` on `main` at once (the one-liner downloads from the tag). Bump `GITWT_VERSION` in both `gitwt.sh` and `install.sh` first (a test keeps them equal), and the by-hand URLs in `docs/usage.md` (a test checks them).
 - **Cloud sessions can't push tags or create releases** (tag pushes are cut off; the GitHub tools only read releases). The owner publishes the release on GitHub with a new tag on `main`, which creates the tag; a draft doesn't create it.
