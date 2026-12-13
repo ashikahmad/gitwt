@@ -194,3 +194,44 @@ run_hook() {
   git -C "$TEST_REPO" show-ref --verify --quiet refs/heads/mine
   teardown_repo
 }
+
+# Another worktree and branch are made while the create hook runs, as by a parallel
+# subagent: inserted after the hook looks at the repo and before it runs gitwt new.
+racing_hook() {
+  local race="git worktree add -q -b racer \"$TEST_WORK_DIR/racer\" >/dev/null 2>\&1; gitwt new"
+  HOOK_CREATE="${HOOK_CREATE/gitwt new/$race}"
+  [[ "$HOOK_CREATE" == *"-b racer"* ]] || fail "the hook has no gitwt new to race"
+}
+
+@test "skill: the guide's hooks still leave your worktree alone when another worktree is made meanwhile" {
+  command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
+  setup_repo
+  zsh -c "source '$ROOT/gitwt.sh' && gitwt new dark-mode" >/dev/null 2>&1
+  guide_hooks
+  racing_hook
+  run_hook "$HOOK_CREATE" '{"name":"dark-mode"}'
+  assert_failure
+  assert_output ""
+  [[ "$stderr" == *"is a worktree you made"* ]]
+  [[ -d "$TEST_WORK_DIR/racer" ]]
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$(wt dark-mode)\"}"
+  assert_failure
+  [[ -d "$(wt dark-mode)" ]]
+  teardown_repo
+}
+
+@test "skill: the guide's hooks keep a branch you already had when another branch is made meanwhile" {
+  command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
+  setup_repo
+  git -C "$TEST_REPO" branch mine
+  guide_hooks
+  racing_hook
+  run_hook "$HOOK_CREATE" '{"name":"mine"}'
+  assert_success
+  assert_output "$(wt mine)"
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$(wt mine)\"}"
+  assert_success
+  [[ ! -e "$(wt mine)" ]]
+  git -C "$TEST_REPO" show-ref --verify --quiet refs/heads/mine
+  teardown_repo
+}
