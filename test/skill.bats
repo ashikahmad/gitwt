@@ -198,7 +198,7 @@ run_hook() {
 # Another worktree and branch are made while the create hook runs, as by a parallel
 # subagent: inserted after the hook looks at the repo and before it runs gitwt new.
 racing_hook() {
-  local race="git worktree add -q -b racer \"$TEST_WORK_DIR/racer\" >/dev/null 2>\&1; gitwt new"
+  local race="git worktree add -q -b racer \"$TEST_WORK_DIR/racer\" >/dev/null 2>/dev/null; gitwt new"
   HOOK_CREATE="${HOOK_CREATE/gitwt new/$race}"
   [[ "$HOOK_CREATE" == *"-b racer"* ]] || fail "the hook has no gitwt new to race"
 }
@@ -233,5 +233,60 @@ racing_hook() {
   assert_success
   [[ ! -e "$(wt mine)" ]]
   git -C "$TEST_REPO" show-ref --verify --quiet refs/heads/mine
+  teardown_repo
+}
+
+@test "skill: the guide's hooks keep your branch when Claude Code names it in another case" {
+  command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
+  setup_repo
+  git -C "$TEST_REPO" branch Feature
+  guide_hooks
+  run_hook "$HOOK_CREATE" '{"name":"feature"}'
+  assert_success
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$output\"}"
+  assert_success
+  git -C "$TEST_REPO" show-ref --verify --quiet refs/heads/Feature
+  teardown_repo
+}
+
+@test "skill: the guide's hooks make the worktree again after its folder was deleted" {
+  command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
+  setup_repo
+  guide_hooks
+  run_hook "$HOOK_CREATE" '{"name":"feat"}'
+  assert_success
+  rm -rf "$(wt feat)"
+  run_hook "$HOOK_CREATE" '{"name":"feat"}'
+  assert_success
+  assert_output "$(wt feat)"
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$(wt feat)\"}"
+  assert_success
+  [[ ! -e "$(wt feat)" ]]
+  teardown_repo
+}
+
+@test "skill: the guide's hooks work with bash -c too" {
+  command -v jq >/dev/null || skip "needs jq"
+  bash -c '(( BASH_VERSINFO[0] >= 4 ))' || skip "needs bash 4 or newer as bash"
+  setup_repo
+  zsh -c "source '$ROOT/gitwt.sh' && gitwt new dark-mode" >/dev/null 2>&1 || bash -c "source '$ROOT/gitwt.sh' && gitwt new dark-mode" >/dev/null 2>&1
+  guide_hooks
+  HOOK_CREATE="${HOOK_CREATE/zsh -c/bash -c}"
+  HOOK_REMOVE="${HOOK_REMOVE/zsh -c/bash -c}"
+  [[ "$HOOK_CREATE" == "bash -c "* && "$HOOK_REMOVE" == "bash -c "* ]]
+  run_hook "$HOOK_CREATE" '{"name":"bright-fox"}'
+  assert_success
+  assert_output "$(wt bright-fox)"
+  run_hook "$HOOK_CREATE" '{"name":"bright-fox"}'
+  assert_success
+  assert_output "$(wt bright-fox)"
+  run_hook "$HOOK_CREATE" '{"name":"dark-mode"}'
+  assert_failure
+  [[ "$stderr" == *"is a worktree you made"* ]]
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$(wt bright-fox)\"}"
+  assert_success
+  [[ ! -e "$(wt bright-fox)" ]]
+  run git -C "$TEST_REPO" branch --list bright-fox
+  assert_output ""
   teardown_repo
 }
