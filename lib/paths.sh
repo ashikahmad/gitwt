@@ -62,10 +62,22 @@ _gitwt_physical_of_gone() {
   [[ -n "$parent" ]] && printf '%s/%s\n' "${parent%/}" "${1##*/}"
 }
 
-# Sets the caller's `rel` to <path> relative to <parent>, when it's inside it.
-_gitwt_rel_path() {
-  rel="$1"
-  [[ "$1" == "$2/"* ]] && rel="${1#"$2/"}"
+# _gitwt_home_path <path> [<home>...]
+# Sets the caller's `shown` to <path> as `gitwt list` shows it (LS-5): with your home folder
+# written ~, as in ~/code/x, so it can be pasted into cd or gitwt from anywhere; any other
+# path as it is. The home folder is $HOME, or each <home> given, such as $HOME's physical
+# path, since git records worktrees by their physical paths.
+_gitwt_home_path() {
+  local p="$1" home
+  shift
+  (( $# )) || set -- "$HOME"
+  shown="$p"
+  for home in "$@"; do
+    home="${home%/}"
+    [[ -n "$home" ]] || continue
+    if [[ "$p" == "$home" ]]; then shown="~"; return 0; fi
+    if [[ "$p" == "$home/"* ]]; then shown="~/${p#"$home/"}"; return 0; fi
+  done
   return 0
 }
 

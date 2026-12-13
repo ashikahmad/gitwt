@@ -28,10 +28,10 @@ With raw git you'd `git checkout develop && git pull && git checkout -b my-featu
 ## Features
 
 - **`new`** — create a worktree and `cd` into it in one command; creates the branch, uses an existing one, or tracks a branch that's only on a remote
-- **`switch` / `sw`** — jump into any worktree by branch name
+- **`switch` / `sw`** — jump into any worktree by branch name, or by the path `gitwt ls` shows
 - **`remove`** — tear down a worktree, and optionally its branch; refuses if you'd lose uncommitted work, an edited `.env` or the branch's commits, and returns you to the main repo if you're inside it
 - **`move` / `mv`** — move a worktree to another folder, or keep its folder name in step with a renamed branch; everything in it moves as is
-- **`list` / `ls`** — an instant table of every worktree with its branch, sync with upstream, last commit and path; `ls -l` adds local changes
+- **`list` / `ls`** — an instant table of every worktree with its branch, sync with upstream, last commit, and a path you can paste anywhere; `ls -l` adds local changes
 - **Custom worktree paths** — choose where new worktrees go with a `gitwt.path` template, per repo or for all repos
 - **New worktree setup** — copy ignored files such as `.env` and run a setup script automatically
 - **Zsh tab-completion** via the included `_gitwt` completion script
