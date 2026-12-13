@@ -9,6 +9,7 @@ Everything gitwt does, how to use it, and what happens when something goes wrong
 - [Setting up new worktrees](#setting-up-new-worktrees)
 - [Settings](#settings)
 - [Using gitwt in scripts](#using-gitwt-in-scripts)
+- [Using gitwt with AI agents](#using-gitwt-with-ai-agents): [install the skill](#install-the-skill), [Claude Code's own worktrees](#claude-codes-own-worktrees)
 - [Zsh tab-completion](#zsh-tab-completion)
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
@@ -69,6 +70,8 @@ It's run from an empty temporary folder because, next to gitwt's own files, the 
 
 **From a clone:** `git clone https://github.com/ashikahmad/gitwt.git && bash gitwt/install.sh`. This copies the clone's files instead of downloading, so it installs whatever the clone has checked out.
 
+**With the agent skill:** add `--skill` (`… | bash -s -- --skill`) to also install gitwt's [skill for AI agents](#install-the-skill) for Claude Code. Without it, a first install asks, when Claude Code is set up and there's a terminal.
+
 **Another version:** `GITWT_REF` picks the branch or tag to download, for example `… | GITWT_REF=main bash` for the latest unreleased changes.
 
 **By hand:**
@@ -103,7 +106,8 @@ There's no uninstaller yet. By hand:
    source "$HOME/.config/gitwt/gitwt.sh"
    ```
 
-3. Open a new terminal. Worktrees you made stay where they are; they're plain git worktrees, so `git worktree list` and `git worktree remove` still manage them.
+3. If you installed the [agent skill](#install-the-skill) with the installer: `rm -r ~/.claude/skills/gitwt` (or `$CLAUDE_CONFIG_DIR/skills/gitwt` if you set `CLAUDE_CONFIG_DIR`). As a Claude Code plugin: `/plugin uninstall gitwt@gitwt`.
+4. Open a new terminal. Worktrees you made stay where they are; they're plain git worktrees, so `git worktree list` and `git worktree remove` still manage them.
 
 ---
 
@@ -588,6 +592,57 @@ Files gitwt reads:
 - **gitwt never asks a question,** except to approve a setup script in a terminal. Where a choice is needed, it fails and prints the command for each one.
 - **`gitwt new` can return 1 after creating the worktree,** when setup fails. Check the exit status, not just whether the folder exists.
 - **A failure returns non-zero** and prints to stderr, so `gitwt new x || exit` stops a script before it works in the wrong folder.
+
+---
+
+## Using gitwt with AI agents
+
+gitwt suits AI coding agents: it never asks a question (apart from approving a setup script), a refused command changes nothing and prints the commands to run instead, and it doesn't use the network unless told to. An agent running it still needs to know a few things, such as that gitwt's `cd` ends with each command, so gitwt comes with a short [agent skill](https://github.com/ashikahmad/gitwt/blob/main/skills/gitwt/SKILL.md). With it, an agent:
+
+- uses gitwt in its own commands: loads it first, gets the worktree's full path, checks exit statuses, and leaves `--force` and `--fetch` to you,
+- never approves a repo's setup script for you: it shows you the command, and you decide,
+- can set gitwt up the way you like: install it, choose where worktrees go, which ignored files to copy and what setup to run. It asks first, and changes things only once you agree.
+
+### Install the skill
+
+**In Claude Code,** as a plugin:
+
+```text
+/plugin install gitwt --marketplace ashikahmad/gitwt
+```
+
+On Claude Code older than 2.1.275, add the marketplace first: `/plugin marketplace add ashikahmad/gitwt`, then `/plugin install gitwt@gitwt`. The skill is then `/gitwt:gitwt`, and Claude also uses it whenever you work with gitwt.
+
+**With the installer:** on a first install, when Claude Code is set up (`~/.claude` exists) and there's a terminal, the installer asks whether to add the skill to `~/.claude/skills/gitwt/` (in `$CLAUDE_CONFIG_DIR` if you set it). Updates don't ask again; they print how to add it. To add it without the question, pass `--skill`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash -s -- --skill
+```
+
+Once it's there, installing again updates it (or leaves it as is, with a note, when you install a gitwt version from before the skill). Use the plugin or the installer, not both, or Claude Code lists the skill twice.
+
+**By hand, or for another agent:** the skill is one file, `skills/gitwt/SKILL.md`, in the [Agent Skills](https://agentskills.io/) format that several agents read. Copy the `skills/gitwt` folder into your agent's skills folder, for Claude Code `~/.claude/skills/`.
+
+### Claude Code's own worktrees
+
+`claude --worktree <name>` (and subagents with `isolation: worktree`) normally make a worktree under `.claude/worktrees/`. Claude Code's `WorktreeCreate` and `WorktreeRemove` hooks can hand that to gitwt instead, so these worktrees go where [`gitwt.path`](#where-worktrees-go) says, and get your [`.worktreeinclude` files and approved setup script](#setting-up-new-worktrees). Add to `~/.claude/settings.json` (every repo) or a repo's `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "WorktreeCreate": [{ "hooks": [{ "type": "command",
+      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; n=$(jq -r .name) || exit 1; s=$PWD; w=$(git worktree list --porcelain | grep -c \"^worktree \"); b=$(git for-each-ref --format=x refs/heads | grep -c x); gitwt new \"$n\" >&2; [ \"$PWD\" != \"$s\" ] || exit 1; m=$(git rev-parse --absolute-git-dir)/made-by-claude-code; if [ ! -e \"$m\" ]; then [ \"$(git worktree list --porcelain | grep -c \"^worktree \")\" -gt \"$w\" ] || { echo \"$PWD is a worktree you made, so Claude Code does not use it. Pick another name.\" >&2; exit 1; }; if [ \"$(git for-each-ref --format=x refs/heads | grep -c x)\" -gt \"$b\" ]; then echo new-branch > \"$m\"; else : > \"$m\"; fi; fi; pwd'" }] }],
+    "WorktreeRemove": [{ "hooks": [{ "type": "command",
+      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; p=$(jq -r .worktree_path) || exit 1; m=$(git -C \"$p\" rev-parse --absolute-git-dir)/made-by-claude-code; [ -e \"$m\" ] || { echo \"$p is not a worktree Claude Code made, so it was left as is.\" >&2; exit 1; }; if grep -q new-branch \"$m\"; then gitwt remove \"$p\" --branch >&2; else gitwt remove \"$p\" >&2; fi'" }] }]
+  }
+}
+```
+
+- It needs `jq`. Without zsh, use `bash -c` with bash 4 or newer.
+- `claude -w <name>` then runs `gitwt new <name>`: your branch of that name if you have one, else a remote's, else a new branch from the current one. Claude Code's own `worktree-<name>` branch naming no longer applies. A branch that already has a worktree of yours isn't used: the hook fails and asks for another name. The hook marks each worktree it makes (a `made-by-claude-code` file in the worktree's git folder), so `claude -w <name>` again reuses it.
+- gitwt's output goes to stderr, because Claude Code reads the worktree's path from the last line of stdout. If setup fails, the worktree is still used; if `gitwt new` fails, so does Claude Code's worktree.
+- Removing touches only worktrees the hook made, and goes through `gitwt remove`, so a worktree with uncommitted changes stays, and the hook fails with gitwt's message. The branch is deleted too (`--branch`) only if the hook created it, and then only if its commits are safe elsewhere; a branch you already had is kept.
+- With these hooks, Claude Code no longer copies `.worktreeinclude` files itself; gitwt does, by the same rules.
 
 ---
 

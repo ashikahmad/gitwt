@@ -8,11 +8,11 @@ Written 2026-11-06, updated 2026-12-13 after releasing v0.3.0, so the next sessi
 |---|---|
 | Released | **v0.3.0** on `main` (`32e9e96`, PR #16), tag `v0.3.0`, [GitHub release](https://github.com/ashikahmad/gitwt/releases/tag/v0.3.0). Before it, v0.2.0 (`0e13fd4`, PR #6) |
 | Site | https://ashikahmad.github.io/gitwt/ deployed from `main` by `.github/workflows/pages.yml`; the v0.3.0 deploy succeeded and `/`, `/docs/`, `/docs/install/` and `/playground/` load |
-| Next | Nothing in progress. Candidates: `feat/agent-skill` (below), TASK-015's CI, TASK-039 |
+| Next | Review and merge [#17](https://github.com/ashikahmad/gitwt/pull/17) (agent skill, for the next release). Candidates after it: TASK-015's CI, TASK-039 |
 | `dev` | the same as `main` (`32e9e96`) apart from board updates |
-| Open PRs | none |
+| Open PRs | [#17](https://github.com/ashikahmad/gitwt/pull/17) `feat/agent-skill` → `dev`: the agent skill (see Waiting) |
 | Tests | 387, all pass in bash 5.3 and zsh 5.9 on macOS, where 2 skip (`sh` is bash; no `/dev/shm`) (`./run_tests.sh`, then `GITWT_TEST_SHELL=zsh ./run_tests.sh`; ~4 min each) |
-| Waiting | `feat/agent-skill` (local, not pushed): an agent skill, Claude Code plugin files and `install.sh --skill`. Planned for after v0.3.0 |
+| Waiting | `feat/agent-skill`, open as [#17](https://github.com/ashikahmad/gitwt/pull/17) into `dev`: an agent skill (`skills/gitwt/SKILL.md`), Claude Code plugin files (`.claude-plugin/`), `install.sh --skill` (and a question when Claude Code is set up), the guide's "Using gitwt with AI agents" with Claude Code worktree hooks, and README and landing-page mentions. Ships in the next release, not 0.3.0; the plugin install works only once it reaches `main` (the marketplace reads the default branch) |
 | Issues | [#11](https://github.com/ashikahmad/gitwt/issues/11) bash tab-completion, a `vote` issue (TASK-037) |
 
 ## Still to check from v0.2.0 (needs a browser outside the cloud session)
@@ -69,7 +69,7 @@ Don't reopen these without a reason:
 
 - **TASK-035:** `gitwt sw` with no branch opens a picker (fzf if installed, numbered menu otherwise), using `ls -s`'s single-call list.
 - **TASK-015:** CI is what's left: the suite already runs under zsh and on macOS. **TASK-016:** tests from a fresh clone.
-- **Agent skill:** `feat/agent-skill`, see Where things stand.
+- **Agent skill:** [#17](https://github.com/ashikahmad/gitwt/pull/17) (`feat/agent-skill`), see Where things stand. Bump `.claude-plugin/plugin.json`'s version with `GITWT_VERSION` (a test checks they match).
 
 ## Working notes and gotchas
 

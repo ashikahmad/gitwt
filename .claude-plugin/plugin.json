@@ -1,0 +1,11 @@
+{
+  "name": "gitwt",
+  "version": "0.3.0",
+  "description": "A skill for using gitwt (git worktrees by branch name) safely from Claude Code, and for setting it up",
+  "author": {
+    "name": "Ashik Uddin Ahmad"
+  },
+  "homepage": "https://ashikahmad.github.io/gitwt/",
+  "repository": "https://github.com/ashikahmad/gitwt",
+  "license": "MIT"
+}

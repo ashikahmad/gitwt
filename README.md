@@ -35,6 +35,7 @@ With raw git you'd need to `git checkout develop && git pull && git checkout -b 
 - **Custom worktree paths** — choose where new worktrees go with a `gitwt.path` template, per repo or for all repos
 - **New worktree setup** — copy ignored files such as `.env` and run a setup script automatically
 - **Zsh tab-completion** via the included `_gitwt` completion script
+- **An agent skill** that helps Claude Code and other AI agents use gitwt safely and set it up your way; see [With AI agents](#with-ai-agents)
 
 ---
 
@@ -44,7 +45,7 @@ With raw git you'd need to `git checkout develop && git pull && git checkout -b 
 curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash
 ```
 
-Then open a new terminal. Run the same command again to update. To read the script before running it, or to install from a clone or by hand, see [Install](docs/usage.md#install).
+Then open a new terminal. Run the same command again to update. If you use Claude Code, a first install offers its [agent skill](docs/usage.md#install-the-skill) too. To read the script before running it, or to install from a clone or by hand, see [Install](docs/usage.md#install).
 
 Works on macOS and Linux with zsh (macOS's default shell) or bash 4+, and git 2.18+. bash 3.2, macOS's own `/bin/bash`, isn't supported; the installer asks first if that's your shell. See [What's supported](docs/usage.md#whats-supported).
 
@@ -74,6 +75,20 @@ Put worktrees somewhere else:
 ```bash
 git config --global gitwt.path '~/worktrees/{repo}/{slug}'
 ```
+
+---
+
+## With AI agents
+
+gitwt asks no questions (apart from approving a setup script), and a refused command changes nothing and prints what to run instead, so coding agents can use it as you do. Its **agent skill** shows Claude Code, and other agents that read [Agent Skills](https://agentskills.io/), how to run gitwt safely and how to set it up your way, asking you first.
+
+In Claude Code:
+
+```text
+/plugin install gitwt --marketplace ashikahmad/gitwt
+```
+
+Or install it with gitwt: `curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash -s -- --skill`. To copy it by hand for another agent, or to make `claude --worktree` use gitwt, see [Using gitwt with AI agents](docs/usage.md#using-gitwt-with-ai-agents).
 
 ---
 
