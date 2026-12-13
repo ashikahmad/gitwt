@@ -32,7 +32,7 @@ if (return 0 2>/dev/null); then
   return 1
 fi
 
-GITWT_VERSION="0.3.0"
+GITWT_VERSION="0.4.0"
 
 main() {
   set -euo pipefail

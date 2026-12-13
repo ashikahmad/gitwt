@@ -132,7 +132,7 @@ footer p{margin:0 0 6px;max-width:80ch}
 </div></section>
 
 <footer class="band"><div class="wrap">
- <p>The decisions follow gitwt 0.3.0 and its behaviour spec, <a href="https://github.com/ashikahmad/gitwt/blob/main/docs/behaviour.md"><code>docs/behaviour.md</code></a>. Case texts and help text are copied from the spec and <code>lib/help.txt</code> when the page is built; the steps and messages are written to match <code>gitwt.sh</code>.</p>
+ <p>The decisions follow gitwt 0.4.0 and its behaviour spec, <a href="https://github.com/ashikahmad/gitwt/blob/main/docs/behaviour.md"><code>docs/behaviour.md</code></a>. Case texts and help text are copied from the spec and <code>lib/help.txt</code> when the page is built; the steps and messages are written to match <code>gitwt.sh</code>.</p>
  <p>Commit counts, times and hashes are sample values.</p>
 </div></footer>
 
@@ -141,7 +141,7 @@ footer p{margin:0 0 6px;max-width:80ch}
 {
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const X = 'feature/login', MAIN = '~/code/shop', WTS = '~/code/worktrees/shop', WT = WTS + '/feature-login', HOT = WTS + '/hotfix';
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const slug = b => b.replace(/\//g, '-');
 const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
