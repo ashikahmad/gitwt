@@ -310,8 +310,21 @@ commit_in() { echo "$2" > "$1/$2"; git -C "$1" add "$2"; git -C "$1" commit -qm 
   run "$GITWT_RUNNER" remove "$(wt feat)/src"
   assert_failure 1
   assert_output --partial "inside a worktree, not its top folder"
-  assert_output --partial "gitwt remove $(wt feat)"
+  assert_output --partial "To name the whole worktree: gitwt remove $(wt feat)"
   assert [ -d "$(wt feat)" ]
+}
+
+@test "TGT-2: a PATH pasted from gitwt list, ~ quoted or not, from another worktree" {
+  git worktree add -q -b feat "$(wt feat)" HEAD
+  git worktree add -q -b other "$(wt other)" HEAD
+  cd "$(wt other)"
+  export HOME="$TEST_WORK_DIR"
+  run "$GITWT_RUNNER" ls
+  assert_line --regexp '^  feat .* ~/worktrees/myrepo/feat$'
+  # Quoted, so gitwt itself reads the ~
+  run "$GITWT_RUNNER" remove "~/worktrees/myrepo/feat"
+  assert_success
+  assert [ ! -d "$(wt feat)" ]
 }
 
 @test "TGT-5: a path that isn't a worktree" {

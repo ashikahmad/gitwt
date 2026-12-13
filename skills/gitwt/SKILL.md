@@ -22,7 +22,7 @@ gitwt makes and manages git worktrees by branch name. The guide covers everythin
   source ~/.config/gitwt/gitwt.sh && gitwt new feature/x && pwd
   ```
 
-  `gitwt switch <branch> && pwd` finds an existing one. `gitwt ls -s` lists branch and path, but its paths are relative to the folder that holds the main repo; `git worktree list --porcelain` gives full paths.
+  `gitwt switch <branch> && pwd` finds an existing one. `gitwt ls -s` lists each branch and its full path.
 - **Check the exit status.** A failure exits 1, changes nothing, and ends by printing the command(s) to run instead. Read them and choose with the user; don't retry with `--force` on your own. gitwt never guesses and never asks (apart from the setup script, below), so a refusal means a choice is needed.
 - **`gitwt new` can exit 1 after creating the worktree,** when copying files or the setup script fails. The worktree is there; read the warnings and tell the user.
 - **No network unless `--fetch`.** Without it, remote branches are as of the last fetch. Add `--fetch` when the user wants the latest.
@@ -38,7 +38,7 @@ gitwt makes and manages git worktrees by branch name. The guide covers everythin
 ```bash
 gitwt new feature/x --from main --fetch   # new branch off the latest main
 gitwt new origin/feature/x --fetch        # someone else's branch, up to date
-gitwt switch feature/x                    # an existing worktree (alias: sw)
+gitwt switch feature/x                    # an existing worktree, by branch or path (alias: sw)
 gitwt ls                                  # every worktree (-l adds changes, -s for scripts)
 gitwt remove feature/x --branch           # done: remove it, and the branch if merged (alias: rm)
 gitwt move feature/x                      # after git branch -m: folder follows the name (alias: mv)

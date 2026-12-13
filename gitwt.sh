@@ -419,10 +419,6 @@ _gitwt_resolve_target() {
   t_path="" t_branch="" t_kind="" t_locked="" t_main=0 t_root="$main_root"
 
   if _gitwt_is_path "$target"; then
-    if [[ "$cmd" == switch ]]; then
-      echo "Error: switch takes a branch; to go to a folder, use: cd $(_gitwt_shq "$target")" >&2
-      return 1
-    fi
     local want want_gone=""
     want="$(_gitwt_abs_path "$target")"
     # A gone folder (a stale worktree's) can't match by -ef, so it's compared through its
@@ -447,7 +443,7 @@ _gitwt_resolve_target() {
         found="$entry"; break
       fi
     done
-    [[ -n "$found" ]] || { _gitwt_explain_no_worktree "$cmd" "$target" "$main_root" "${rows[@]}"; return 1; }
+    [[ -n "$found" ]] || { _gitwt_explain_no_worktree "$cmd" "$target" "${rows[@]}"; return 1; }
   fi
 
   _gitwt_row_fields "$found"
@@ -479,6 +475,7 @@ _gitwt_explain_not_a_worktree() {
   if [[ -n "$want_phys" ]]; then
     for entry in "$@"; do
       _gitwt_row_fields "$entry"
+      [[ "$f_kind" == bare ]] && continue
       row_phys="$(_gitwt_physical "$f_path")"
       if [[ -n "$row_phys" && "$want_phys" == "$row_phys/"* ]] && (( ${#row_phys} > inside_len )); then
         inside="$f_path" inside_len=${#row_phys}
@@ -487,19 +484,19 @@ _gitwt_explain_not_a_worktree() {
   fi
   if [[ -n "$inside" ]]; then
     echo "Error: $target is inside a worktree, not its top folder: $inside" >&2
-    echo "To $cmd the whole worktree: gitwt $cmd $(_gitwt_shq "$inside")" >&2
+    echo "To name the whole worktree: gitwt $cmd $(_gitwt_shq "$inside")" >&2
   else
     echo "Error: not a worktree of this repo: $want" >&2
     echo "To see them all: gitwt list" >&2
   fi
 }
 
-# _gitwt_explain_no_worktree <command> <target> <main root> <row>...
+# _gitwt_explain_no_worktree <command> <target> <row>...
 # Explains why branch-like <target> names none of the worktree <row>s, for <command>
 # (TGT-6 to TGT-9, TGT-11).
 _gitwt_explain_no_worktree() {
-  local cmd="$1" target="$2" main_root="$3" q entry f_label f_path f_kind f_head f_locked f_branch rel
-  shift 3
+  local cmd="$1" target="$2" q entry f_label f_path f_kind f_head f_locked f_branch
+  shift 2
   q="$(_gitwt_shq "$target")"
 
   # The label `list` shows for a detached worktree
@@ -510,9 +507,7 @@ _gitwt_explain_no_worktree() {
       _gitwt_row_fields "$entry"
       [[ "$f_kind" == detached && "$f_head" == "$sha"* ]] || continue
       echo "Error: '$target' is the label 'gitwt list' shows for a detached worktree, not its name." >&2
-      if [[ "$cmd" == switch ]]; then echo "To go there: cd $(_gitwt_shq "$f_path")" >&2
-      else echo "To name it by its path: gitwt $cmd $(_gitwt_shq "$f_path")" >&2
-      fi
+      echo "To name it by its path: gitwt $cmd $(_gitwt_shq "$f_path")" >&2
       return 0
     done
   fi
@@ -546,19 +541,6 @@ _gitwt_explain_no_worktree() {
     [[ "$cmd" == switch ]] && echo "To work on it: gitwt new $q" >&2
     return 0
   fi
-
-  # A PATH as `gitwt list` shows it
-  for entry in "$@"; do
-    _gitwt_row_fields "$entry"
-    _gitwt_rel_path "$f_path" "${main_root%/*}"
-    if [[ "$rel" == "$target" || "$rel" == "${target%/}" ]]; then
-      echo "Error: no branch named '$target'. It's the path 'gitwt list' shows for: $f_path" >&2
-      if [[ "$cmd" == switch ]]; then echo "To go there: cd $(_gitwt_shq "$f_path")" >&2
-      else echo "To name it by its path: gitwt $cmd $(_gitwt_shq "$f_path")" >&2
-      fi
-      return 0
-    fi
-  done
 
   echo "Error: no branch or worktree named '$target'." >&2
   echo "To see them all: gitwt list" >&2
@@ -1351,7 +1333,7 @@ _gitwt_switch() {
   _gitwt_parse_args switch 1 -- "$@" || return $(( $? == 2 ? 0 : 1 ))
   set -- "${pos[@]}"
   if [[ -z "${1:-}" ]]; then
-    _gitwt_usage_error switch "gitwt switch needs a branch."
+    _gitwt_usage_error switch "gitwt switch needs a branch or a worktree's path."
     return 1
   fi
   _gitwt_require_repo || return 1
@@ -1816,10 +1798,10 @@ _gitwt_list() {
   esac
 }
 
-# `gitwt ls -s`: branch and path only, from a single `git worktree list` and no other git
-# commands, with no header, for scripts.
+# `gitwt ls -s`: branch and full path only, from a single `git worktree list` and no other
+# git commands, with no header, for scripts. Paths are never written with ~ (LS-3).
 _gitwt_list_short() {
-  local main_root="" entry current rel mark
+  local main_root="" entry current mark
   local f_label f_path f_kind f_head f_locked f_branch
   local -a rows stale_paths table
   rows=(); stale_paths=(); table=()
@@ -1833,10 +1815,9 @@ _gitwt_list_short() {
   for entry in "${rows[@]}"; do
     _gitwt_row_fields "$entry"
     [[ "$f_kind" == stale ]] && stale_paths+=("${f_branch:-$f_path}")
-    _gitwt_rel_path "$f_path" "${main_root%/*}"
     mark=" "
     [[ "$f_path" == "$current" ]] && mark="*"
-    table+=("$mark" "$f_label" "$rel")
+    table+=("$mark" "$f_label" "$f_path")
   done
   _gitwt_table -1 3 "${table[@]}"
 
@@ -1848,17 +1829,21 @@ _gitwt_list_short() {
 # worktree's last commit, so it stays instant however many worktrees there are. `-l` adds
 # CHANGES, which needs a `git status` in each worktree and reads every file.
 _gitwt_list_table() {
-  local long="$1" main_root="" entry current rel mark locked sync age changes n=0
+  local long="$1" main_root="" entry current shown mark locked sync age changes n=0
   local f_label f_path f_kind f_head f_locked f_branch
-  local -a rows stale_paths table
+  local -a rows stale_paths table homes
   local -A upstreams ages counts
-  rows=(); stale_paths=()
+  rows=(); stale_paths=(); homes=("$HOME")
   _gitwt_read_worktrees
   if [[ -z "$main_root" ]]; then
     echo "Error: not inside a git repo." >&2
     return 1
   fi
 
+  # git records physical paths, so a symlinked $HOME is matched by its physical path too
+  local home_phys
+  home_phys="$(_gitwt_physical "$HOME")"
+  [[ -n "$home_phys" && "$home_phys" != "${HOME%/}" ]] && homes+=("$home_phys")
   _gitwt_list_read_upstreams "${rows[@]}"
   _gitwt_list_read_ages "${rows[@]}"
   (( long )) && _gitwt_list_read_changes "${rows[@]}"
@@ -1879,7 +1864,7 @@ _gitwt_list_table() {
     age="-"
     # A bare repo has no HEAD, and an empty key isn't allowed in bash
     [[ -n "$f_head" ]] && age="${ages[$f_head]:--}"
-    _gitwt_rel_path "$f_path" "${main_root%/*}"
+    _gitwt_home_path "$f_path" "${homes[@]}"
     locked=""
     [[ -n "$f_locked" ]] && locked="(locked)"
     mark=" "
@@ -1887,9 +1872,9 @@ _gitwt_list_table() {
 
     if (( long )); then
       _gitwt_list_changes "${counts[$n]:-}"
-      table+=("$mark" "$f_label" "$sync" "$changes" "$age" "$rel" "$locked")
+      table+=("$mark" "$f_label" "$sync" "$changes" "$age" "$shown" "$locked")
     else
-      table+=("$mark" "$f_label" "$sync" "$age" "$rel" "$locked")
+      table+=("$mark" "$f_label" "$sync" "$age" "$shown" "$locked")
     fi
   done
 

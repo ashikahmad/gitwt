@@ -45,9 +45,15 @@ teardown() { rm -rf "$TMP"; }
   assert_output "$(printf '%s\n' /h "/h/a b" "~u/x" "a/~")"
 }
 
-@test "rel_path: relative when inside the parent, else unchanged" {
-  lib_run paths '_gitwt_rel_path /w/a/b /w; echo "$rel"; _gitwt_rel_path /x/y /w; echo "$rel"; _gitwt_rel_path /wx /w; echo "$rel"'
-  assert_output "$(printf '%s\n' a/b /x/y /wx)"
+@test "home_path: your home folder is written ~, other paths are unchanged" {
+  lib_run paths 'HOME=/h; for p in /h "/h/a b" /hx /x/h; do _gitwt_home_path "$p"; echo "$shown"; done'
+  assert_output "$(printf '%s\n' "~" "~/a b" /hx /x/h)"
+  # A trailing slash on HOME, a home of /, and no HOME
+  lib_run paths 'HOME=/h/; _gitwt_home_path /h/a; echo "$shown"; HOME=/; _gitwt_home_path /a; echo "$shown"; HOME=; _gitwt_home_path /a; echo "$shown"'
+  assert_output "$(printf '%s\n' "~/a" /a /a)"
+  # Homes given in place of $HOME: either spelling of it is written ~
+  lib_run paths 'HOME=/link; for p in /link/a /real/a /other; do _gitwt_home_path "$p" /link /real/; echo "$shown"; done'
+  assert_output "$(printf '%s\n' "~/a" "~/a" /other)"
 }
 
 @test "existing_ancestor and remove_created_dirs" {

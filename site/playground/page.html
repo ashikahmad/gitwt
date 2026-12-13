@@ -122,7 +122,7 @@ footer p{margin:0 0 6px;max-width:80ch}
  <section class="side">
   <h2>What it prints</h2>
   <div class="term" style="margin-top:12px"><div class="tbar"><i></i><i></i><i></i><span class="t" id="shname">zsh</span></div><pre class="out" id="out"></pre></div>
-  <p class="legend"><span style="color:var(--err)">Error</span> and <span style="color:var(--warn)">note</span> lines go to stderr. Grey lines are git's own output, shortened. Paths are shown with <code>~</code>; gitwt prints them in full.</p>
+  <p class="legend"><span style="color:var(--err)">Error</span> and <span style="color:var(--warn)">note</span> lines go to stderr. Grey lines are git's own output, shortened. Paths are shown with <code>~</code>; gitwt prints them in full, except in <code>gitwt list</code>'s table, which writes <code>~</code> too.</p>
  </section>
 </main>
 
@@ -183,16 +183,14 @@ const TARGETS = [
   ['feature/login', 'feature/login: a branch'],
   ['main', "main: the main repo's branch"],
   ['origin/feature/login', "origin/feature/login: the remote's name for it"],
-  ['worktrees/shop/feature-login', 'worktrees/shop/feature-login: the PATH gitwt list shows'],
   ['(detached:3f9c2ab)', '(detached:3f9c2ab): the label gitwt list shows'],
-  [WT, WT + ': its folder'],
+  [WT, WT + ': its folder, as gitwt list shows it'],
   [WT + '/src', WT + '/src: a folder inside it'],
   [HOT, HOT + ': the detached worktree'],
   [MAIN, MAIN + ': the main repo'],
   ['~/Downloads', '~/Downloads: not a worktree'],
   ['nothing-here', 'nothing-here: no such name'],
   ['', '(nothing)']];
-const PATH_TARGETS = [WT + '/src', HOT, MAIN, '~/Downloads'];
 const ARGS = {
   branch: [['feature/login','feature/login'],['login','login: a new name, no remote has it'],['origin/feature/login',"origin/feature/login: the remote's branch"],['up/feature/login',"up/feature/login: up isn't a remote"],['origin/HEAD','origin/HEAD'],['bad..name',"bad..name: not a valid branch name"],['','(nothing)']],
   from: [['','(no --from)'],['main','main: a local branch'],['origin/main','origin/main: a remote branch'],['origin/spike',"origin/spike: not on origin as of your last fetch"],['v1.2','v1.2: a tag'],['3f9c2ab','3f9c2ab: a commit'],['release','release: only a remote has it'],['nope','nope: nothing has that name']],
@@ -221,7 +219,7 @@ const PRESETS = [
   ['Squash-merged branch', {cmd:'remove', xs:'wt', rbranch:true, commits:'squash'}],
   ['Changed .env', {cmd:'remove', xs:'wt', files:'envChanged', cwd:'sub'}],
   ['Move from inside', {cmd:'move', xs:'wt', dest:'~/code/archive/', cwd:'sub'}],
-  ['A PATH from list', {cmd:'switch', xs:'wt', target:'worktrees/shop/feature-login'}],
+  ['A PATH from list', {cmd:'switch', xs:'wt', target:HOT}],
   ['A typo', {cmd:'nwe'}]];
 
 // MARK: the sample repo
@@ -783,8 +781,7 @@ function resolve(s, cmd, t, asked) {
   const rows = rowsOf(s);
   let row;
   if (isPath(t)) {
-    ask(`Is ${q(t)} a path?`, 'yes: it starts with ' + (t.startsWith('~') ? '~' : t.startsWith('/') ? '/' : t.split('/')[0] + '/'), cmd === 'switch' ? 'TGT-4' : 'TGT-2');
-    if (cmd === 'switch') die(['TGT-4', 'SW-2'], [`Error: switch takes a branch; to go to a folder, use: cd ${t}`]);
+    ask(`Is ${q(t)} a path?`, 'yes: it starts with ' + (t.startsWith('~') ? '~' : t.startsWith('/') ? '/' : t.split('/')[0] + '/'), 'TGT-2');
     if (t === WT) {
       pick("Is it a worktree's top folder?", [["yes, feature/login's", xsPatch(s, 'wt'), s.xs === 'wt'], ['yes, but its folder is gone', xsPatch(s, 'stale'), s.xs === 'stale'],
         ['no, no worktree is there', xsPatch(s, 'nowt'), s.xs === 'nowt' || s.xs === 'none']], s.xs === 'wt' || s.xs === 'stale' ? 'TGT-2' : 'TGT-5');
@@ -795,7 +792,7 @@ function resolve(s, cmd, t, asked) {
     if (!row) {
       const inside = rows.filter(r => r.kind !== 'stale' && t.startsWith(r.path + '/')).sort((a, b) => b.path.length - a.path.length)[0];
       if (t !== WT && t !== WT + '/src') ask("Is it a worktree's top folder?", inside ? `no, it's inside ${inside.path}` : 'no, and not inside one', inside ? 'TGT-3' : 'TGT-5');
-      if (inside) die('TGT-3', [`Error: ${t} is inside a worktree, not its top folder: ${inside.path}`, `To ${cmd} the whole worktree: gitwt ${cmd} ${inside.path}`]);
+      if (inside) die('TGT-3', [`Error: ${t} is inside a worktree, not its top folder: ${inside.path}`, `To name the whole worktree: gitwt ${cmd} ${inside.path}`]);
       die('TGT-5', [`Error: not a worktree of this repo: ${t}`, 'To see them all: gitwt list']);
     }
     if (t !== WT) ask("Is it a worktree's top folder?", row.kind === 'detached' ? 'yes, a detached one' : `yes, ${row.branch}'s`, 'TGT-2');
@@ -813,7 +810,7 @@ function resolve(s, cmd, t, asked) {
 function noWorktree(s, cmd, t, rows) {
   if (t === '(detached:3f9c2ab)') {
     ask(`Is ${q(t)} the label <code>gitwt list</code> shows for a detached worktree?`, 'yes', 'TGT-11');
-    die('TGT-11', [`Error: '${t}' is the label 'gitwt list' shows for a detached worktree, not its name.`, cmd === 'switch' ? `To go there: cd ${HOT}` : `To name it by its path: gitwt ${cmd} ${HOT}`]);
+    die('TGT-11', [`Error: '${t}' is the label 'gitwt list' shows for a detached worktree, not its name.`, `To name it by its path: gitwt ${cmd} ${HOT}`]);
   }
   if (isLocal(s, t)) die('TGT-6', [`Error: '${t}' has no worktree.`, cmd === 'remove' ? `To delete the branch: gitwt remove ${t} --branch` : `To make one: gitwt new ${t}`]);
   const sp = splitRemote(s, t);
@@ -828,11 +825,6 @@ function noWorktree(s, cmd, t, rows) {
     const k = knownFor(s, X).length > 0;
     pick('Does a remote have it?', [['yes, origin', {whoHas: 'origin'}, k], ['no', {whoHas: 'none'}, !k]], k ? 'TGT-7' : 'TGT-9');
     if (k) die('TGT-7', [`Error: '${t}' isn't a local branch, so it has no worktree; it's only on a remote.`, cmd === 'switch' ? `To work on it: gitwt new ${t}` : '']);
-  }
-  const byRel = rows.find(r => r.path.replace('~/code/', '') === t.replace(/\/$/, ''));
-  if (byRel) {
-    ask(`Is ${q(t)} the PATH <code>gitwt list</code> shows for a worktree?`, 'yes', 'TGT-9');
-    die('TGT-9', [`Error: no branch named '${t}'. It's the path 'gitwt list' shows for: ${byRel.path}`, cmd === 'switch' ? `To go there: cd ${byRel.path}` : `To name it by its path: gitwt ${cmd} ${byRel.path}`]);
   }
   if (t !== X) ask(`Is ${q(t)} a branch or a worktree?`, 'neither', 'TGT-9');
   die('TGT-9', [`Error: no branch or worktree named '${t}'.`, 'To see them all: gitwt list']);
@@ -852,7 +844,7 @@ const NESTED = WT + '/.scratch/spike';
 // MARK: gitwt switch
 function cmdSwitch(s, pos) {
   const t = pos[0];
-  if (!t) usageError('switch', 'gitwt switch needs a branch.', 'SW-5');
+  if (!t) usageError('switch', "gitwt switch needs a branch or a worktree's path.", 'SW-5');
   requireRepo(s);
   const row = resolve(s, 'switch', t);
   const cwd = T.cwd;
@@ -862,9 +854,9 @@ function cmdSwitch(s, pos) {
     act('Stay where you are.', 'SW-3');
     return;
   }
-  ask('Are you already at its top folder?', cwd.startsWith(row.path + '/') ? 'no, in a folder inside it' : 'no', cwd.startsWith(row.path + '/') ? 'SW-4' : 'SW-1');
+  ask('Are you already at its top folder?', cwd.startsWith(row.path + '/') ? 'no, in a folder inside it' : 'no', cwd.startsWith(row.path + '/') ? 'SW-4' : isPath(t) ? 'SW-2' : 'SW-1');
   O(`Switching to worktree: ${row.path}`);
-  act(`<q>cd</q> into ${q(row.path)}.`, 'SW-1');
+  act(`<q>cd</q> into ${q(row.path)}.`, isPath(t) ? 'SW-2' : 'SW-1');
   T.cwd = row.path;
 }
 
@@ -1051,23 +1043,23 @@ function cmdList(s, pos, opts) {
       ["its worktree's folder is gone", {...xsPatch(s, 'stale'), locked: false}, s.xs === 'stale'], ['it has no worktree', xsPatch(s, 'nowt'), s.xs === 'nowt' || s.xs === 'none']],
     {wt: s.locked ? 'LS-9' : 'LS-1', stale: 'LS-6'}[s.xs] || 'LS-1');
   const rows = rowsOf(s), cur = T.cwd.startsWith(WT) ? WT : MAIN;
-  const rel = r => r.path.replace('~/code/', '');
+  const full = r => r.path.replace(/^~/, '/home/you');
   const info = {[MAIN]: ['✓ clean', '✓ clean', '2 hours ago'], [WT]: ['2 ahead', '1 staged · 2 modified', '5 minutes ago'], [HOT]: ['-', '1 untracked', '3 days ago']};
   const cells = [];
   if (short) {
-    for (const r of rows) cells.push(r.path === cur ? '*' : ' ', r.label, rel(r));
+    for (const r of rows) cells.push(r.path === cur ? '*' : ' ', r.label, full(r));
     for (const l of table(3, cells, false)) O(l);
-    act('Print branch and path only, with no header.', 'LS-3');
+    act('Print branch and full path only, with no header, never writing your home folder as <q>~</q>.', 'LS-3');
   } else {
     cells.push('', 'BRANCH', 'SYNC', ...(long ? ['CHANGES'] : []), 'LAST COMMIT', 'PATH', '');
     for (const r of rows) {
       const [sync, ch, age] = info[r.path];
-      cells.push(r.path === cur ? '*' : ' ', r.label, r.kind === 'branch' ? sync : '-', ...(long ? [r.kind === 'stale' ? '-' : ch] : []), age, rel(r), r.locked ? '(locked)' : '');
+      cells.push(r.path === cur ? '*' : ' ', r.label, r.kind === 'branch' ? sync : '-', ...(long ? [r.kind === 'stale' ? '-' : ch] : []), age, r.path, r.locked ? '(locked)' : '');
     }
     for (const l of table(long ? 7 : 6, cells, true)) O(l);
     act(long ? "Add CHANGES, which reads every worktree's files." : "Print BRANCH, SYNC as of your last fetch, LAST COMMIT and PATH; <q>*</q> marks the one you're in.", long ? 'LS-2' : 'LS-1');
   }
-  note('PATH is relative to the folder that holds the main repo; a detached worktree shows as <q>(detached:3f9c2ab)</q>.', 'LS-5', 'LS-7');
+  note(short ? 'A detached worktree shows as <q>(detached:3f9c2ab)</q>.' : 'PATH is the full path, with your home folder written <q>~</q>, so it can be pasted into <q>cd</q> or <q>gitwt</q> from anywhere; a detached worktree shows as <q>(detached:3f9c2ab)</q>.', ...(short ? [] : ['LS-5']), 'LS-7');
   if (rows.some(r => r.kind === 'stale')) {
     O('');
     O("Tip: some worktrees' folders are gone. To drop their records:");
@@ -1093,12 +1085,10 @@ function renderTop() {
     + chip('cwd', folders.map(f => [f[0], f[0] === 'norepo' ? f[1] : 'cd ' + f[1]]), fl, false, true) + '<span class="gap"></span><button id="copy" type="button">Copy command</button>';
 
   let h = '<span class="p">$</span><span class="fixed">gitwt</span>' + chip('cmd', CMDS, S.cmd || '(nothing)', !S.cmd);
-  const tgts = c === 'switch' ? TARGETS.filter(o => !PATH_TARGETS.includes(o[0])) : TARGETS;
-  if (c === 'switch' && !tgts.some(o => o[0] === S.target)) S.target = 'feature/login';
   if (c === 'new') h += chip('branch', ARGS.branch, S.branch || '<branch>', !S.branch) + chip('from', ARGS.from, S.from ? '--from ' + S.from : '+ --from', !S.from) + tog('fetch', '--fetch');
-  if (c === 'switch') h += chip('target', tgts, S.target || '<branch>', !S.target);
-  if (c === 'remove') h += chip('target', tgts, S.target || '<target>', !S.target) + tog('rbranch', '--branch') + tog('force', '--force');
-  if (c === 'move') h += chip('target', tgts, S.target || '<target>', !S.target) + chip('dest', ARGS.dest, S.dest || '+ path', !S.dest);
+  if (c === 'switch') h += chip('target', TARGETS, S.target || '<target>', !S.target);
+  if (c === 'remove') h += chip('target', TARGETS, S.target || '<target>', !S.target) + tog('rbranch', '--branch') + tog('force', '--force');
+  if (c === 'move') h += chip('target', TARGETS, S.target || '<target>', !S.target) + chip('dest', ARGS.dest, S.dest || '+ path', !S.dest);
   if (c === 'list') h += chip('lflag', ARGS.lflag, S.lflag || '+ flag', !S.lflag);
   if (S.cmd === 'help') h += chip('topic', ARGS.topic, S.topic || '+ command', !S.topic);
   if (c) h += chip('extra', ARGS.extra, S.extra ? EXTRA[S.extra].join(' ') : '+ more', !S.extra);

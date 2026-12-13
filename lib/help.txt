@@ -30,8 +30,9 @@ Usage: gitwt new <branch> [--from <base>] [--fetch]
 More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-new/
 
 @command switch sw
-cd into a branch's worktree.
-Usage: gitwt switch <branch>      (alias: sw)
+cd into a worktree.
+Usage: gitwt switch <branch or path>      (alias: sw)
+  <path>              a worktree's top folder: . .. or starting with / ./ ../ ~
 More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-switch/
 
 @command remove rm
@@ -53,7 +54,7 @@ More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-move/
 Show every worktree: branch, sync, last commit and path.
 Usage: gitwt list [-l | -s]      (alias: ls)
   -l, --long          also count each worktree's changes (reads every file)
-  -s, --short         branch and path only, no header
+  -s, --short         branch and full path only, no header, for scripts
 More: https://ashikahmad.github.io/gitwt/docs/commands/gitwt-list/
 
 @command version

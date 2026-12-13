@@ -1,6 +1,6 @@
 # gitwt behaviour spec
 
-**Status: describes gitwt 0.4.0, whose commands work as in 0.3.0.** This is the behaviour of every gitwt command, case by case. It says *what* happens, not how it's built. The code and the [usage guide](usage.md) follow it. A change in behaviour starts here: change or add the case, then the code and its test (see [Changing this spec](#changing-this-spec)).
+**Status: describes gitwt 0.4.0.** This is the behaviour of every gitwt command, case by case. It says *what* happens, not how it's built. The code and the [usage guide](usage.md) follow it. A change in behaviour starts here: change or add the case, then the code and its test (see [Changing this spec](#changing-this-spec)).
 
 Each case has an ID (`NEW-3`, `RM-8`) so PRs, tests and reviews can point at it. Tests name the IDs of the cases they check. The marks compare each case with gitwt 0.2.0.
 
@@ -34,16 +34,17 @@ gitwt new <branch> [--from <base>] [--fetch]      make sure it has a worktree, t
     --from <base> where a NEW branch starts: local branch, <remote>/<branch>, tag or commit
     --fetch       fetch the remote(s) involved first, then use the latest: an existing branch is fast-forwarded
                   to its upstream, a new branch starts from its base as brought up to date
-gitwt switch <branch>                     cd into that branch's worktree              (alias: sw)
+gitwt switch <target>                     cd into that worktree                       (alias: sw)
 gitwt remove <target> [--branch] [--force]       (alias: rm)
     --branch      also delete the branch, only if none of its commits would be lost
     --force       go ahead even if files in the worktree, or (with --branch) commits, are lost
 gitwt move <target> [<path>]              move it to <path>, or to where gitwt.path puts it   (alias: mv)
-gitwt list [-l | -s]                      every worktree; -l adds changes, -s is branch and path only   (alias: ls)
+gitwt list [-l | -s]                      every worktree, with paths that work from anywhere;
+                                          -l adds changes, -s is branch and full path only   (alias: ls)
 gitwt version                             also -v, --version
 gitwt help [<command>]                    also -h, --help, or gitwt alone; <command> --help for one command
-<target> = (remove, move) a branch that has a worktree, or a worktree's top folder: . .. or a path
-           starting with / ./ ../ ~
+<target> = a branch that has a worktree, or a worktree's top folder: . .. or a path starting with
+           / ./ ../ ~
 ```
 
 ---
@@ -89,21 +90,20 @@ These apply to every command, before any command-specific case.
 
 ## Naming a worktree: `<target>`
 
-`switch`, `remove` and `move` act on an existing worktree. All three take a branch; `remove` and `move` also take a path, since that's the only way to name a detached worktree. `switch` doesn't: to go to a folder, `cd` is shorter and clearer. A branch name is looked up first among local branches, since worktrees hold only local branches.
+`switch`, `remove` and `move` act on an existing worktree, and all three name it the same way: by its branch, or by its top folder's path. A path is the only way to name a detached worktree, and any PATH `list` shows (LS-5) can be pasted as one. A branch name is looked up first among local branches, since worktrees hold only local branches.
 
 | ID | `<target>` | Result | |
 |---|---|---|---|
 | TGT-1 | A branch with a worktree, including a local branch literally named `origin/x` | That worktree | ✓ |
-| TGT-2 | `remove`, `move`: a path that is a worktree's top folder | That worktree. This is how detached worktrees are named | ✚ |
-| TGT-3 | `remove`, `move`: a path inside a worktree, but not its top folder | Fail, naming the top folder, so `remove ./src` can't remove the whole worktree by accident | ✚ |
-| TGT-4 | `switch` with a path | Fail: `switch takes a branch; to go to a folder, use: cd <path>` (SW-2) | ✎ |
-| TGT-5 | `remove`, `move`: a path that isn't a worktree's top folder or inside one | Fail: `not a worktree of this repo` | ✚ |
+| TGT-2 | A path that is a worktree's top folder | That worktree. This is how detached worktrees are named | ✚ |
+| TGT-3 | A path inside a worktree, but not its top folder | Fail, naming the top folder, so `remove ./src` can't remove the whole worktree by accident | ✚ |
+| TGT-5 | A path that isn't a worktree's top folder or inside one | Fail: `not a worktree of this repo` | ✚ |
 | TGT-6 | A local branch with no worktree | `switch` and `move`: fail, `'x' has no worktree`, naming `gitwt new x`. `remove` without `--branch`: fail, naming `gitwt remove x --branch` to delete the branch. `remove --branch`: RM-16 | ✎ |
 | TGT-7 | Not a local branch, but a known remote branch | Fail. `switch` names `gitwt new x`; `remove` and `move` say there's nothing here to act on | ✎ |
 | TGT-8 | `<remote>/<x>` form, and no local branch of that name | Fail: worktrees hold local branches. If `x` has a worktree, name `gitwt <command> x`. `switch` otherwise names `gitwt new <remote>/<x>` | ✎ |
-| TGT-9 | Nothing of that name | Fail, naming `gitwt list`. If it matches a PATH as `list` shows it (such as `gitwt-x`), name `gitwt <command> <that worktree's full path>` instead | ✎ |
-| TGT-10 | A stale worktree, by branch, or (`remove`, `move`) by its old folder | `switch`, `move`: fail, naming `gitwt remove x` to drop that record. `remove`: RM-12 | ✎ |
-| TGT-11 | The label `list` shows for a detached worktree, `(detached:abc1234)` | Fail. `switch` prints `cd <full path>`; `remove` and `move` print the full path, which is how to name it | ✚ |
+| TGT-9 | Nothing of that name | Fail, naming `gitwt list` | ✎ |
+| TGT-10 | A stale worktree, by branch or by its old folder | `switch`, `move`: fail, naming `gitwt remove x` to drop that record. `remove`: RM-12 | ✎ |
+| TGT-11 | The label `list` shows for a detached worktree, `(detached:abc1234)` | Fail, naming `gitwt <command> <its path>`: a label isn't a name, since it changes with every commit there | ✚ |
 
 ---
 
@@ -223,7 +223,7 @@ gitwt runs `git fetch --prune <remote>` once for each remote involved, before de
 ## `gitwt switch`
 
 ```text
-gitwt switch <branch>      # alias: sw
+gitwt switch <target>      # alias: sw
 ```
 
 `cd`s into that worktree.
@@ -231,11 +231,11 @@ gitwt switch <branch>      # alias: sw
 | ID | Case | Result | |
 |---|---|---|---|
 | SW-1 | A branch with a worktree (TGT-1), the main repo included | `cd` into its top folder | ✓ |
-| SW-2 | A path (TGT-4) | Fail, printing the `cd` command to use | ✎ |
+| SW-2 | A worktree's top folder (TGT-2), the main repo's included | `cd` into it | ✚ |
 | SW-3 | You're already at its top folder | Stay, and say `already at <path>` | ✎ |
 | SW-4 | You're in a subfolder of it | `cd` to its top folder | ✓ |
-| SW-5 | No `<branch>` | Fail with usage | ✓ |
-| SW-6 | Anything else | As [`<target>`](#naming-a-worktree-target) says for a branch: fail, naming the command to use | ✎ |
+| SW-5 | No `<target>` | Fail with usage | ✓ |
+| SW-6 | Anything else | As [`<target>`](#naming-a-worktree-target) says: fail, naming the command to use | ✎ |
 
 ---
 
@@ -317,9 +317,9 @@ Shows every worktree from git's own records. No network.
 |---|---|---|---|
 | LS-1 | No flag | BRANCH, SYNC (vs upstream, as of the last fetch), LAST COMMIT, PATH; `*` on the one you're in | ✓ |
 | LS-2 | `-l` / `--long` | Adds CHANGES (reads every worktree's files) | ✓ |
-| LS-3 | `-s` / `--short` | Branch and path only, no header | ✓ |
+| LS-3 | `-s` / `--short` | Branch and full path only, no header, for scripts. The path is never written with `~`, which a script's quotes would keep from expanding | ✎ |
 | LS-4 | `-l` and `-s` together | Fail: pick one | ✎ |
-| LS-5 | PATH | Relative to the folder that contains the main repo, or the full path when it's elsewhere. It's for reading; to name a worktree by path, use its full path | ✓ |
+| LS-5 | PATH | The full path, with your home folder written `~` (`~/code/worktrees/app/x`), so it can be pasted into `cd` or `gitwt` from anywhere; outside your home folder, the plain full path. gitwt reads `~` itself, so a quoted `'~/…'` works with gitwt too. (In `cd`, quote a path with spaces after the `~`: `~/'my code'/x`) | ✎ |
 | LS-6 | A stale worktree | Shows `(stale)`, and ends with a tip naming `gitwt remove <branch or old path>` for each | ✎ |
 | LS-7 | A detached worktree | Shows `(detached:<sha>)` | ✓ |
 | LS-8 | A bare main repo | Shows `(bare)` | ✓ |
@@ -359,11 +359,11 @@ Runs after `gitwt new` adds a worktree (NEW-51), never otherwise.
 | CMP-2 | `gitwt new <Tab>` | Local branches without a worktree, `--from`, `--fetch`, and one `<remote>/` per remote. Once the branch is written, only the flags not used yet | ✎ |
 | CMP-3 | `gitwt new origin/<Tab>` | `origin`'s branches with no local branch of that name, one path part at a time | ✚ |
 | CMP-4 | `gitwt new x --from <Tab>`, or `--from=<Tab>` | Local branches and one `<remote>/` per remote; after `origin/`, its branches. Not tags | ✎ |
-| CMP-5 | `gitwt switch <Tab>` | Branches with a worktree | ✓ |
+| CMP-5 | `gitwt switch <Tab>` | Branches with a worktree, the main repo's included | ✓ |
 | CMP-6 | `gitwt remove <Tab>` | Branches with a worktree, except the main repo's; `--branch`, `--force` | ✎ |
 | CMP-7 | `gitwt move <Tab>` | Branches with a worktree, except the main repo's; then folders | ✓ |
 | CMP-8 | `gitwt list <Tab>` | `-l`, `--long`, `-s`, `--short` | ✓ |
-| CMP-9 | `gitwt remove ./<Tab>` (also `move`) | Worktree folders. `switch` offers none | ✚ |
+| CMP-9 | `gitwt remove ./<Tab>` (also `switch`, `move`) | Worktree folders; `switch` offers the main repo's too | ✚ |
 | CMP-10 | `gitwt help <Tab>` | The commands, by their full names | ✚ |
 
 Completion never offers bare remote branch names: type `ori<Tab>` for `origin/`, then the path.
@@ -385,7 +385,7 @@ Completion never offers bare remote branch names: type `ori<Tab>` for `origin/`,
 |---|---|---|
 | Q1 | `new x --fetch` when, after the fetch, `x` is on no remote: new branch, or fail? | **Decided:** new branch (NEW-33). To require the remote branch, write `origin/x` (NEW-13) |
 | Q2 | `--fetch` with a local base that's behind its upstream: start from the upstream (NEW-33), or fail and name `--from origin/b`? | **Decided:** start from the upstream. Asking for a fetch means asking for the latest. The same applies to an existing branch (NEW-4): it's fast-forwarded, and if it's checked out somewhere, gitwt fails for safety, so you're never left in a worktree that looks current but isn't rather than move it |
-| Q3 | Should `switch`, `remove` and `move` accept a worktree's path (TGT-2 to TGT-5, TGT-11, SW-2, RM-11, MV-12, CMP-9)? It's the only way to name a detached worktree | **Decided:** `remove` and `move` yes, top folder only, so a path inside one can't remove or move it by accident. `switch` no: `cd <path>` does the same, shorter and clearer |
+| Q3 | Should `switch`, `remove` and `move` accept a worktree's path (TGT-2 to TGT-5, TGT-11, SW-2, RM-11, MV-12, CMP-9)? It's the only way to name a detached worktree | **Decided:** yes, all three, top folder only, so a path inside one can't remove or move it by accident. 0.3.0 left `switch` out, since `cd <path>` does the same; 0.4.0 adds it so the three commands share one `<target>` and a PATH from `list` works with each (Q12) |
 | Q4 | `remove x --branch --force` with commits that would be lost: delete it too, or still fail (RM-10)? | **Decided:** delete it (RM-10a). The user asked for the branch gone and forced it. gitwt says what was lost and how to get it back |
 | Q5 | `remove` on a stale worktree: remove git's record (RM-12), or fail naming `git worktree prune` (today)? | **Decided:** remove that one record. The user asked for it gone, and the folder is already gone. `git worktree prune` would also prune other entries. A locked one still fails (RM-13) |
 | Q6 | `gitwt help <command>`: print that command's usage (VH-3), or fail as an extra argument? | **Decided:** print it, the same as `gitwt <command> --help` (ALL-7) |
@@ -394,7 +394,7 @@ Completion never offers bare remote branch names: type `ori<Tab>` for `origin/`,
 | Q9 | `remove x --branch` on a squash- or rebase-merged branch, whose commits are in neither its upstream nor the main repo's current branch | **Decided:** refuse (RM-10); `--force` deletes it. Detecting squash merges would be guessing |
 | Q10 | `new x` on a stale worktree (NEW-2): fail naming `gitwt remove x`, or drop the record and re-add? | **Decided:** drop and re-add. You asked for a worktree, the old one can't be used, and dropping the record is the step RM-12 already treats as safe |
 | Q11 | `switch origin/x` (TGT-8): accept it when local `x` tracks `origin/x`? | **Decided:** no. `switch` doesn't deal in remotes; the error names `gitwt switch x` |
-| Q12 | A PATH copied from `list` (relative, like `gitwt-x`) used as a `<target>` (TGT-9) | **Decided:** `list` keeps its short paths; the error spots the match and names the full path |
+| Q12 | A PATH copied from `list` used as a `<target>` | **Decided:** since 0.4.0 `list` shows full paths, from `~` (LS-5), so a copied PATH is already a path (TGT-2) and works from anywhere, in `cd` too. Matching 0.3.0's short paths, or trying a relative path from the main repo's folder too, were turned down: a second reading of `<target>`, and a guess |
 | Q13 | `remove x --branch` when `x` has no worktree (TGT-6): name `git branch -d x`, or delete it by gitwt's own rule? | **Decided:** gitwt's rule (RM-16), so `remove x --branch` means one thing: `x` is gone |
 
 ---

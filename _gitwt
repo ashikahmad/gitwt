@@ -33,16 +33,16 @@ _gitwt() {
     args)
       case "${words[2]}" in
         new)       _gitwt_complete_new ;;
-        switch|sw) _gitwt_complete_worktree_branches 0 ;;
+        switch|sw) _gitwt_complete_target 0 ;;
         remove|rm)
-          _gitwt_complete_target && return
+          _gitwt_complete_target 1 && return
           local used="${words[*]}"
           [[ "$used" != *"--branch"* ]] && compadd -- --branch
           [[ "$used" != *"--force"* ]] && compadd -- --force ;;
         list|ls)
           (( CURRENT == 3 )) && compadd -- -l --long -s --short ;;
         move|mv)
-          if (( CURRENT == 3 )); then _gitwt_complete_target
+          if (( CURRENT == 3 )); then _gitwt_complete_target 1
           elif (( CURRENT == 4 )); then _files -/
           fi ;;
         help)
@@ -52,24 +52,39 @@ _gitwt() {
   esac
 }
 
-# `remove` and `move`: branches with a worktree, except the main repo's, which can't be
-# removed or moved. A word written as a path (./ ../ / ~) gets those worktrees' folders.
-# Returns 0 when it completed a path.
+# A <target>: branches with a worktree; with <skip_main> 1 (`remove`, `move`), not the main
+# repo's, which can't be removed or moved. A word written as a path (./ ../ / ~) gets those
+# worktrees' folders. Returns 0 when it completed a path.
 _gitwt_complete_target() {
-  if [[ "$PREFIX" == (.|..|/|./|../|\~)* ]]; then
+  if [[ "$PREFIX" == (.|/|\~)* ]]; then
     if [[ "$PREFIX" == (/|\~)* ]]; then
       local -a dirs
-      dirs=("${(@f)$(git worktree list --porcelain 2>/dev/null \
-        | awk '/^worktree / { n++; if (n > 1) print substr($0, 10) }')}")
+      # Every worktree's folder but a bare main repo's, which has no files to go to
+      dirs=("${(@f)$(git worktree list --porcelain 2>/dev/null | awk -v skip="$1" '
+        function out() { if (p != "" && !bare && (skip != 1 || n > 1)) print p; p = "" }
+        /^worktree / { out(); n++; p = substr($0, 10); bare = 0 }
+        /^bare$/     { bare = 1 }
+        END          { out() }')}")
       dirs=("${(@)dirs:#}")
-      [[ "$PREFIX" == \~* ]] && dirs=("${(@)dirs/#$HOME/~}")
+      # A word starting with ~ gets ~ for your home folder, as gitwt list shows paths
+      if [[ "$PREFIX" == \~* ]]; then
+        local home="${HOME%/}" d
+        local -a tilded
+        for d in "${dirs[@]}"; do
+          if [[ -n "$home" && "$d" == "$home" ]]; then tilded+=("~")
+          elif [[ -n "$home" && "$d" == "$home/"* ]]; then tilded+=("~/${d#"$home/"}")
+          else tilded+=("$d")
+          fi
+        done
+        dirs=("${tilded[@]}")
+      fi
       (( ${#dirs} )) && compadd -Q -- "${dirs[@]}"
     else
       _files -/
     fi
     return 0
   fi
-  _gitwt_complete_worktree_branches 1
+  _gitwt_complete_worktree_branches "$1"
   return 1
 }
 
