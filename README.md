@@ -20,8 +20,8 @@ With plain `git worktree`, you manage paths. With `gitwt`, you name a branch —
 **2. Worktrees live outside your repo, automatically.**<br/>
 By default, every worktree lands at `../worktrees/<repo>/<branch-slug>` — one predictable folder next to your main repo. Your repo's own directory stays clean, and all worktrees for a project are grouped in one place. Prefer somewhere else? [Set your own layout](docs/usage.md#where-worktrees-go).
 
-**3. Branch and worktree in a single command, without switching first.**<br/>
-With raw git you'd need to `git checkout develop && git pull && git checkout -b my-feature` before creating a worktree. `gitwt new my-feature --from develop --fetch` does it all in one shot from wherever you are — no need to leave your current branch.
+**3. Branch from the latest, without switching first.**<br/>
+With raw git you'd `git checkout develop && git pull && git checkout -b my-feature` before creating a worktree, leaving what you were on. `gitwt new my-feature --from develop --fetch` fetches, starts `my-feature` from the newer of your `develop` and `origin/develop`, adds the worktree and `cd`s you in, all from wherever you are. It doesn't change your `develop`, and if the two have diverged it stops and tells you instead of merging.
 
 ---
 
