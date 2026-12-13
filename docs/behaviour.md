@@ -1,6 +1,6 @@
 # gitwt behaviour spec
 
-**Status: describes gitwt 0.3.0.** This is the behaviour of every gitwt command, case by case. It says *what* happens, not how it's built. The code and the [usage guide](usage.md) follow it. A change in behaviour starts here: change or add the case, then the code and its test (see [Changing this spec](#changing-this-spec)).
+**Status: describes gitwt 0.4.0, whose commands work as in 0.3.0.** This is the behaviour of every gitwt command, case by case. It says *what* happens, not how it's built. The code and the [usage guide](usage.md) follow it. A change in behaviour starts here: change or add the case, then the code and its test (see [Changing this spec](#changing-this-spec)).
 
 Each case has an ID (`NEW-3`, `RM-8`) so PRs, tests and reviews can point at it. Tests name the IDs of the cases they check. The marks compare each case with gitwt 0.2.0.
 
