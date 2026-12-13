@@ -228,9 +228,9 @@ To remove it anyway and lose them: gitwt remove feature/dark-mode --force</pre>
       <h2>What it does</h2>
       <p class="sub">Five commands, plus a little setup that makes new worktrees ready to use.</p>
       <div class="features">
-        <div class="feature"><h3>new</h3><p>Create a worktree and <code>cd</code> into it. Works out whether to create the branch or attach an existing one.</p></div>
+        <div class="feature"><h3>new</h3><p>Create a worktree and <code>cd</code> into it. Creates the branch, uses an existing one, or tracks a branch that's only on a remote.</p></div>
         <div class="feature"><h3>switch · sw</h3><p>Jump into any worktree by branch name, wherever it is.</p></div>
-        <div class="feature"><h3>remove</h3><p>Tear down a worktree, and optionally its branch. Refuses if you'd lose uncommitted work or an edited <code>.env</code>.</p></div>
+        <div class="feature"><h3>remove</h3><p>Tear down a worktree, and optionally its branch. Refuses if you'd lose uncommitted work, an edited <code>.env</code> or the branch's commits.</p></div>
         <div class="feature"><h3>move · mv</h3><p>Move a worktree elsewhere, or keep its folder in step with a renamed branch. Everything in it moves as is.</p></div>
         <div class="feature"><h3>list · ls</h3><p>Every worktree with its branch, sync with upstream, last commit and path, instantly. <code>ls -l</code> adds local changes.</p></div>
         <div class="feature"><h3><span class="plain">New worktree setup</span></h3><p>Copy ignored files such as <code>.env</code> with <code>.worktreeinclude</code>, and run your setup script once you've approved it.</p></div>
@@ -248,7 +248,7 @@ To remove it anyway and lose them: gitwt remove feature/dark-mode --force</pre>
         <p class="sub">One command puts gitwt in <code>~/.config/gitwt</code> and adds it to your <code>~/.zshrc</code> or <code>~/.bashrc</code>. Running it again updates gitwt.</p>
         <ul>
           <li><strong>Systems:</strong> macOS and Linux.</li>
-          <li><strong>Shells:</strong> zsh, macOS's default since 10.15, or bash 4 or newer. Tested with zsh 5.9 and bash 5.2.</li>
+          <li><strong>Shells:</strong> zsh, macOS's default since 10.15, or bash 4 or newer. Tested with zsh 5.9 and bash 5.2 and 5.3.</li>
           <li><strong>Not supported:</strong> bash 3.2, macOS's own <code>/bin/bash</code>; gitwt runs in zsh or a newer bash without changing your default shell, and the installer asks first. <a href="docs/install/#whats-supported">Ways to get one</a>.</li>
           <li><strong>Needs:</strong> git 2.18 or newer, and curl or wget to install.</li>
           <li>Tab-completion is for zsh. Want it in bash? <a href="https://github.com/ashikahmad/gitwt/issues/11">👍 the issue</a>; the count decides whether it gets built.</li>
