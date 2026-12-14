@@ -1,18 +1,19 @@
 # gitwt handoff
 
-Written 2026-11-06, updated 2026-12-13 after releasing v0.3.0, so the next session can carry on without the conversation. The board ([`kanban.md`](kanban.md), [read-only view](https://ashikahmad.github.io/Kanban.md/app/?board=https://github.com/ashikahmad/gitwt/blob/dev/board/kanban.md)) has the detail for every task; this file is the map.
+Written 2026-11-06, updated 2026-12-14 while releasing v0.4.0, so the next session can carry on without the conversation. The board ([`kanban.md`](kanban.md), [read-only view](https://ashikahmad.github.io/Kanban.md/app/?board=https://github.com/ashikahmad/gitwt/blob/dev/board/kanban.md)) has the detail for every task; this file is the map.
 
 ## Where things stand
 
 | | |
 |---|---|
+| Releasing | **v0.4.0**: a PR from `dev` into `main`. Version 0.4.0 is set in `gitwt.sh`, `install.sh`, `.claude-plugin/plugin.json` and the guide's by-hand URLs. The tag `v0.4.0` and its GitHub release must be published on `main` right after the merge: the one-liner and the guide's download links read the tag, and the plugin install reads `main` |
 | Released | **v0.3.0** on `main` (`32e9e96`, PR #16), tag `v0.3.0`, [GitHub release](https://github.com/ashikahmad/gitwt/releases/tag/v0.3.0). Before it, v0.2.0 (`0e13fd4`, PR #6) |
-| Site | https://ashikahmad.github.io/gitwt/ deployed from `main` by `.github/workflows/pages.yml`; the v0.3.0 deploy succeeded and `/`, `/docs/`, `/docs/install/` and `/playground/` load |
-| Next | Candidates: TASK-015's CI, TASK-039, TASK-035. The agent skill (TASK-040, #17) is merged into `dev` and ships in the next release |
-| `dev` | `main` (`32e9e96`) plus [#17](https://github.com/ashikahmad/gitwt/pull/17), the agent skill (merge `5954604`), and board and docs updates |
-| Open PRs | none |
-| Tests | 412, all pass in bash 5.3 and zsh 5.9 on macOS (checked on `dev` after #17), where 2 skip (`sh` is bash; no `/dev/shm`) (`./run_tests.sh`, then `GITWT_TEST_SHELL=zsh ./run_tests.sh`; ~4 min each) |
-| Waiting | The agent skill on `dev`: `skills/gitwt/SKILL.md`, Claude Code plugin files (`.claude-plugin/`), `install.sh --skill` (asked on a first install when Claude Code is set up), and the guide's "Using gitwt with AI agents" with Claude Code worktree hooks. The plugin install works only once it reaches `main` (the marketplace reads the default branch) |
+| Site | https://ashikahmad.github.io/gitwt/ deployed from `main` by `.github/workflows/pages.yml`; the v0.3.0 deploy succeeded. On `dev` the site builds and `check_links.rb` finds no broken links |
+| In v0.4.0 | [#17](https://github.com/ashikahmad/gitwt/pull/17) agent skill, Claude Code plugin and `install.sh --skill`; [#18](https://github.com/ashikahmad/gitwt/pull/18) the guide's worktree hooks are safe with parallel subagents, and the version bump; [#19](https://github.com/ashikahmad/gitwt/pull/19) `switch` takes a worktree's path, `list` shows full paths with `~`; [#20](https://github.com/ashikahmad/gitwt/pull/20) tests give git an identity in every repo they make (they failed on Linux without one) |
+| Next | Candidates: TASK-015's CI, TASK-039, TASK-035 |
+| Open PRs | the v0.4.0 release PR, `dev` → `main` |
+| Tests | 430, all pass in bash 5.3 and zsh 5.9 on macOS, where 2 skip (`sh` is bash; no `/dev/shm`), and in bash 5.2 on Ubuntu as a non-root user with none skipped (`./run_tests.sh`, then `GITWT_TEST_SHELL=zsh ./run_tests.sh`; ~4 min each) |
+| After the release | Run the one-liner into a scratch `HOME` (fresh and over 0.3.0) and check the installed files match the tag; check the plugin installs from `main`. 16 merged branches remain on GitHub and can be deleted if the owner agrees |
 | Issues | [#11](https://github.com/ashikahmad/gitwt/issues/11) bash tab-completion, a `vote` issue (TASK-037) |
 
 ## Notes for the next release
@@ -37,7 +38,11 @@ Written 2026-11-06, updated 2026-12-13 after releasing v0.3.0, so the next sessi
 | #6 | Release v0.2.0 (`dev` → `main`) | |
 | #10 | One-line install from the version tag; installer rewritten (two independent reviews, tested on macOS 26 with `/bin/bash` 3.2); bash 3.2 not-supported check in `gitwt`; "What's supported" and Uninstall in the guide | 036, 008, 014, 022 |
 | #15 | Every command follows the behaviour spec (v0.3.0): remote branches, strict arguments, `--from` refs, split into `lib/`; playground on the site; installer tests run on macOS | 006, 007, 009, 010, 011, 013, 020, 021 |
+| #16 | Release v0.3.0 (`dev` → `main`) | |
 | #17 | Agent skill and Claude Code plugin; `install.sh --skill`; worktree hooks in the guide that only touch worktrees they made | 040 |
+| #18 | Worktree hooks tell their worktrees from yours by path and branch, safe with parallel subagents; version 0.4.0 | |
+| #19 | `switch` takes a worktree's path; `list` shows full paths with `~`, `list -s` plain full paths | |
+| #20 | Tests set `GIT_AUTHOR_*`/`GIT_COMMITTER_*` so they pass where git can't guess an email | |
 
 Also on the board: 8 archived `#history` tasks (TASK-025–032) recording what existed before the board.
 
