@@ -12,6 +12,9 @@ setup_repo() {
   mkdir "$HOME"
   unset XDG_CONFIG_HOME
   export GIT_CONFIG_NOSYSTEM=1
+  # HOME is a temp folder, so give git a name and email for every repo a test makes;
+  # otherwise git commits only where it can guess an email from the hostname
+  export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@test.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@test.com
   TEST_REPO="$TEST_WORK_DIR/myrepo"
   mkdir "$TEST_REPO"
   git -C "$TEST_REPO" init -b main
