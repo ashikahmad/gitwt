@@ -113,6 +113,7 @@ permalink: /
   .feature h3 { margin: 0 0 4px; font-size: 16px; font-family: var(--mono); }
   .feature h3 .plain { font-family: var(--sans); }
   .feature p { margin: 0; color: var(--muted); font-size: 15px; }
+  .feature.wide { grid-column: 1 / -1; }
 
   .install { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
   .install .term pre { font-size: 14px; }
@@ -216,7 +217,7 @@ To remove it anyway and lose them: gitwt remove feature/dark-mode --force</pre>
         <div>
           <div class="n">3</div>
           <h3>One command, no switching first</h3>
-          <p><code>gitwt new my-feature --from develop --fetch</code> branches and creates the worktree from wherever you are.</p>
+          <p><code>gitwt new my-feature --from develop --fetch</code> fetches, branches from the latest <code>develop</code> and creates the worktree from wherever you are, without touching your own <code>develop</code>.</p>
         </div>
       </div>
     </div>
@@ -227,14 +228,15 @@ To remove it anyway and lose them: gitwt remove feature/dark-mode --force</pre>
       <h2>What it does</h2>
       <p class="sub">Five commands, plus a little setup that makes new worktrees ready to use.</p>
       <div class="features">
-        <div class="feature"><h3>new</h3><p>Create a worktree and <code>cd</code> into it. Works out whether to create the branch or attach an existing one.</p></div>
-        <div class="feature"><h3>switch · sw</h3><p>Jump into any worktree by branch name, wherever it is.</p></div>
-        <div class="feature"><h3>remove</h3><p>Tear down a worktree, and optionally its branch. Refuses if you'd lose uncommitted work or an edited <code>.env</code>.</p></div>
+        <div class="feature"><h3>new</h3><p>Create a worktree and <code>cd</code> into it. Creates the branch, uses an existing one, or tracks a branch that's only on a remote.</p></div>
+        <div class="feature"><h3>switch · sw</h3><p>Jump into any worktree by branch name, or by the path <code>ls</code> shows, wherever it is.</p></div>
+        <div class="feature"><h3>remove</h3><p>Tear down a worktree, and optionally its branch. Refuses if you'd lose uncommitted work, an edited <code>.env</code> or the branch's commits.</p></div>
         <div class="feature"><h3>move · mv</h3><p>Move a worktree elsewhere, or keep its folder in step with a renamed branch. Everything in it moves as is.</p></div>
-        <div class="feature"><h3>list · ls</h3><p>Every worktree with its branch, sync with upstream, last commit and path, instantly. <code>ls -l</code> adds local changes.</p></div>
+        <div class="feature"><h3>list · ls</h3><p>Every worktree with its branch, sync with upstream, last commit, and a path you can paste anywhere, instantly. <code>ls -l</code> adds local changes.</p></div>
         <div class="feature"><h3><span class="plain">New worktree setup</span></h3><p>Copy ignored files such as <code>.env</code> with <code>.worktreeinclude</code>, and run your setup script once you've approved it.</p></div>
         <div class="feature"><h3><span class="plain">Custom paths</span></h3><p>Put worktrees where you like with a <code>gitwt.path</code> template, per repo or for all repos.</p></div>
         <div class="feature"><h3><span class="plain">Zsh completion</span></h3><p>Commands, branches and flags complete with <kbd>Tab</kbd>.</p></div>
+        <div class="feature wide"><h3><span class="plain">Ready for AI agents</span></h3><p>gitwt asks no questions (apart from approving a setup script), and a refused command changes nothing and prints what to run instead, so coding agents can use it as you do. Its agent skill shows Claude Code and other agents how to run gitwt safely and set it up your way, asking you first. <a href="docs/using-gitwt-with-ai-agents/">Get the skill</a>.</p></div>
       </div>
     </div>
   </section>
@@ -246,11 +248,12 @@ To remove it anyway and lose them: gitwt remove feature/dark-mode --force</pre>
         <p class="sub">One command puts gitwt in <code>~/.config/gitwt</code> and adds it to your <code>~/.zshrc</code> or <code>~/.bashrc</code>. Running it again updates gitwt.</p>
         <ul>
           <li><strong>Systems:</strong> macOS and Linux.</li>
-          <li><strong>Shells:</strong> zsh, macOS's default since 10.15, or bash 4 or newer. Tested with zsh 5.9 and bash 5.2.</li>
+          <li><strong>Shells:</strong> zsh, macOS's default since 10.15, or bash 4 or newer. Tested with zsh 5.9 and bash 5.2 and 5.3.</li>
           <li><strong>Not supported:</strong> bash 3.2, macOS's own <code>/bin/bash</code>; gitwt runs in zsh or a newer bash without changing your default shell, and the installer asks first. <a href="docs/install/#whats-supported">Ways to get one</a>.</li>
           <li><strong>Needs:</strong> git 2.18 or newer, and curl or wget to install.</li>
           <li>Tab-completion is for zsh. Want it in bash? <a href="https://github.com/ashikahmad/gitwt/issues/11">👍 the issue</a>; the count decides whether it gets built.</li>
           <li>To read the script first, install from a clone, or install by hand: <a href="docs/install/">the guide</a>.</li>
+          <li>Use Claude Code? Add <code>-s -- --skill</code> after <code>bash</code> to install <a href="docs/using-gitwt-with-ai-agents/">gitwt's agent skill</a> too, or a first install asks.</li>
         </ul>
       </div>
       <div class="term">

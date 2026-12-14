@@ -9,6 +9,7 @@ Everything gitwt does, how to use it, and what happens when something goes wrong
 - [Setting up new worktrees](#setting-up-new-worktrees)
 - [Settings](#settings)
 - [Using gitwt in scripts](#using-gitwt-in-scripts)
+- [Using gitwt with AI agents](#using-gitwt-with-ai-agents): [install the skill](#install-the-skill), [Claude Code's own worktrees](#claude-codes-own-worktrees)
 - [Zsh tab-completion](#zsh-tab-completion)
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
@@ -24,7 +25,7 @@ gitwt is a shell function, so it has to be sourced into your shell rather than r
 | | Supported | Tested with | Not supported |
 |---|---|---|---|
 | **Systems** | macOS, Linux | Linux; macOS 26 | Windows, except through WSL (untested) |
-| **Shells** | zsh; bash 4 or newer | zsh 5.9, bash 5.2 | bash 3.2, macOS's `/bin/bash`; fish and other shells |
+| **Shells** | zsh; bash 4 or newer | zsh 5.9, bash 5.2 and 5.3 | bash 3.2, macOS's `/bin/bash`; fish and other shells |
 | **git** | 2.18 or newer | 2.43 | older |
 | **Tab-completion** | zsh | zsh 5.9 | bash (not yet: [👍 the issue](https://github.com/ashikahmad/gitwt/issues/11) if you'd use it) |
 | **Installer** | any bash, including macOS's 3.2, with `curl` or `wget` | bash 5.2; macOS's bash 3.2 | sh, without bash |
@@ -69,6 +70,8 @@ It's run from an empty temporary folder because, next to gitwt's own files, the 
 
 **From a clone:** `git clone https://github.com/ashikahmad/gitwt.git && bash gitwt/install.sh`. This copies the clone's files instead of downloading, so it installs whatever the clone has checked out.
 
+**With the agent skill:** add `--skill` (`… | bash -s -- --skill`) to also install gitwt's [skill for AI agents](#install-the-skill) for Claude Code. Without it, a first install asks, when Claude Code is set up and there's a terminal.
+
 **Another version:** `GITWT_REF` picks the branch or tag to download, for example `… | GITWT_REF=main bash` for the latest unreleased changes.
 
 **By hand:**
@@ -76,11 +79,11 @@ It's run from an empty temporary folder because, next to gitwt's own files, the 
 ```bash
 mkdir -p ~/.config/gitwt/lib
 for f in lib/args.sh lib/text.sh lib/paths.sh lib/help.txt _gitwt gitwt.sh; do
-  curl -fsSL -o ~/.config/gitwt/$f https://raw.githubusercontent.com/ashikahmad/gitwt/v0.3.0/$f
+  curl -fsSL -o ~/.config/gitwt/$f https://raw.githubusercontent.com/ashikahmad/gitwt/v0.4.0/$f
 done
 ```
 
-(`v0.3.0` is this version's tag; the one-line install uses the same files. `gitwt.sh` loads the files in `lib/` from next to itself, following a symlink to it.) Then add to `~/.zshrc` or `~/.bashrc`:
+(`v0.4.0` is this version's tag; the one-line install uses the same files. `gitwt.sh` loads the files in `lib/` from next to itself, following a symlink to it.) Then add to `~/.zshrc` or `~/.bashrc`:
 
 ```bash
 source "$HOME/.config/gitwt/gitwt.sh"
@@ -103,7 +106,8 @@ There's no uninstaller yet. By hand:
    source "$HOME/.config/gitwt/gitwt.sh"
    ```
 
-3. Open a new terminal. Worktrees you made stay where they are; they're plain git worktrees, so `git worktree list` and `git worktree remove` still manage them.
+3. If you installed the [agent skill](#install-the-skill) with the installer: `rm -r ~/.claude/skills/gitwt` (or `$CLAUDE_CONFIG_DIR/skills/gitwt` if you set `CLAUDE_CONFIG_DIR`). As a Claude Code plugin: `/plugin uninstall gitwt@gitwt`.
+4. Open a new terminal. Worktrees you made stay where they are; they're plain git worktrees, so `git worktree list` and `git worktree remove` still manage them.
 
 ---
 
@@ -140,7 +144,7 @@ To pick a remote's branch yourself, name it: `gitwt new origin/feature/x` gives 
 | A branch name | The worktree that has that branch checked out |
 | `.`, `..`, or anything starting with `/`, `./`, `../` or `~` | A path: the worktree whose top folder that is. This is how you name a detached worktree |
 
-Only `remove` and `move` take a path. `switch` takes a branch, since `cd <path>` already does the rest. A path inside a worktree, such as `./src`, is refused rather than taken to mean the whole worktree.
+All three take either. A path inside a worktree, such as `./src`, is refused rather than taken to mean the whole worktree. Any PATH that `gitwt list` shows can be pasted as a path, from anywhere.
 
 ### What paths are relative to
 
@@ -149,8 +153,8 @@ Only `remove` and `move` take a path. `switch` takes a branch, since `cd <path>`
 | `gitwt.path` | The main repo's root, wherever you run gitwt from |
 | `.worktreeinclude` | The main repo's root: it's read from there, and its files are copied from there |
 | `gitwt.postCreate` | The repo's root: a path inside the repo, run in the new worktree |
-| A path you name: `remove <path>`, `move <path> <new-path>` | Your current folder, as in any shell command |
-| The PATH column of `gitwt list` | The folder that contains the main repo, or the full path when the worktree is elsewhere |
+| A path you name: `switch <path>`, `remove <path>`, `move <path> <new-path>` | Your current folder, as in any shell command |
+| The PATH column of `gitwt list` | Nothing: it's the full path, with your home folder written `~`, so it works from anywhere |
 
 Every command works the same from the main repo or from any of its worktrees.
 
@@ -184,7 +188,7 @@ gitwt rm feature/x --branch                 # done: remove the worktree and the 
 gitwt rm feature/x --branch --force         # squash-merged: git can't see it's merged
 git branch -m feature/x feature/y && gitwt mv feature/y   # rename the branch, then its folder
 gitwt ls                                    # a detached worktree has no branch to name it by,
-gitwt rm ../worktrees/myrepo/old-experiment # so name it by its folder
+gitwt rm ~/code/worktrees/myrepo/old-experiment   # so paste its PATH
 ```
 
 ---
@@ -237,12 +241,12 @@ After the worktree is created, gitwt [sets it up](#setting-up-new-worktrees) (co
 ### `gitwt switch`
 
 ```text
-gitwt switch <branch>      # alias: gitwt sw <branch>
+gitwt switch <branch or path>      # alias: gitwt sw
 ```
 
-`cd`s into the worktree that has `<branch>` checked out. It looks the path up from git, so it finds any worktree, wherever it is and however it was created.
+`cd`s into the worktree that has `<branch>` checked out, or the one whose top folder is `<path>` (a path is `.`, `..`, or starts with `/`, `./`, `../` or `~`). It looks the worktree up from git, so it finds any worktree, wherever it is and however it was created.
 
-It takes a branch, not a folder: to go to a folder, `cd` is shorter. When the branch has no worktree, or names a remote's branch, the error says which command to run instead, such as `gitwt new <branch>`. For a detached worktree, `gitwt list` shows a label such as `(detached:abc1234)`; `gitwt switch` with that label prints the `cd` command for it.
+A path is how to reach a detached worktree: paste its PATH from `gitwt list`, such as `gitwt sw ~/code/worktrees/myapp/review`. The label `list` shows for it, such as `(detached:abc1234)`, isn't a name, since it changes with every commit there; `gitwt switch` with that label prints the command with its path. When a branch has no worktree, or names a remote's branch, the error says which command to run instead, such as `gitwt new <branch>`.
 
 ### `gitwt remove`
 
@@ -339,12 +343,12 @@ Shows every worktree of the repo, with `*` on the one you're in. It's instant, h
 ```text
 $ gitwt ls
   BRANCH               SYNC       LAST COMMIT      PATH
-  ------------------   --------   --------------   ---------------------------------
-  main                 1 behind   49 minutes ago   myapp
-  feature/dark-mode    1 ahead    49 minutes ago   worktrees/myapp/feature-dark-mode
-* feature/search       -          49 minutes ago   worktrees/myapp/feature-search
-  fix/login-timeout    2 ahead    49 minutes ago   worktrees/myapp/fix-login-timeout   (locked)
-  (detached:ec13cda)   -          49 minutes ago   worktrees/myapp/review
+  ------------------   --------   --------------   ----------------------------------------
+  main                 1 behind   49 minutes ago   ~/code/myapp
+  feature/dark-mode    1 ahead    49 minutes ago   ~/code/worktrees/myapp/feature-dark-mode
+* feature/search       -          49 minutes ago   ~/code/worktrees/myapp/feature-search
+  fix/login-timeout    2 ahead    49 minutes ago   ~/code/worktrees/myapp/fix-login-timeout   (locked)
+  (detached:ec13cda)   -          49 minutes ago   ~/code/worktrees/myapp/review
 ```
 
 `-l` / `--long` adds what's changed in each worktree:
@@ -352,12 +356,12 @@ $ gitwt ls
 ```text
 $ gitwt ls -l
   BRANCH               SYNC       CHANGES                               LAST COMMIT      PATH
-  ------------------   --------   -----------------------------------   --------------   ---------------------------------
-  main                 1 behind   ✓ clean                               49 minutes ago   myapp
-  feature/dark-mode    1 ahead    1 modified · 1 untracked              49 minutes ago   worktrees/myapp/feature-dark-mode
-* feature/search       -          1 staged · 1 modified · 3 untracked   49 minutes ago   worktrees/myapp/feature-search
-  fix/login-timeout    2 ahead    1 staged                              49 minutes ago   worktrees/myapp/fix-login-timeout   (locked)
-  (detached:ec13cda)   -          ✓ clean                               49 minutes ago   worktrees/myapp/review
+  ------------------   --------   -----------------------------------   --------------   ----------------------------------------
+  main                 1 behind   ✓ clean                               49 minutes ago   ~/code/myapp
+  feature/dark-mode    1 ahead    1 modified · 1 untracked              49 minutes ago   ~/code/worktrees/myapp/feature-dark-mode
+* feature/search       -          1 staged · 1 modified · 3 untracked   49 minutes ago   ~/code/worktrees/myapp/feature-search
+  fix/login-timeout    2 ahead    1 staged                              49 minutes ago   ~/code/worktrees/myapp/fix-login-timeout   (locked)
+  (detached:ec13cda)   -          ✓ clean                               49 minutes ago   ~/code/worktrees/myapp/review
 ```
 
 | Column | Shows |
@@ -366,21 +370,21 @@ $ gitwt ls -l
 | SYNC | Commits ahead and behind the branch's upstream, as of your last fetch. `✓ clean` means in step; `-` means no upstream, or detached |
 | CHANGES | `-l` only. Conflicted, staged, modified and untracked file counts, or `✓ clean`; `?` if git couldn't read the worktree |
 | LAST COMMIT | How long ago the worktree's current commit was made |
-| PATH | Relative to the folder that contains the main repo, or the full path when it's elsewhere. `(locked)` after it marks a worktree locked with `git worktree lock` |
+| PATH | The full path, with your home folder written `~`, so you can paste it into `cd`, `gitwt switch`, `remove` or `move` from anywhere (for `cd`, quote a path with spaces after the `~`: `~/'my code'/x`). `(locked)` after it marks a worktree locked with `git worktree lock` |
 
 Columns are as wide as their contents, counted in characters in a UTF-8 locale (under `LC_ALL=C`, rows with `✓` can be 2 short). If any worktree is stale, `list` ends with the `gitwt remove` command for each one, which drops just that record.
 
 **Why CHANGES needs `-l`:** everything else comes from git's own records in three git commands, whatever the number of worktrees. Counting changes means running `git status` in each worktree, which reads every file, so it takes longer with many or large worktrees. `-l` runs up to 8 at a time.
 
-**`-s` / `--short`** lists just the branch and path, with no header, which makes it easy to use in scripts. It runs a single git command:
+**`-s` / `--short`** lists just the branch and full path, with no header, which makes it easy to use in scripts. It writes paths out in full, never with `~`, which a script's quotes would keep from expanding. It runs a single git command:
 
 ```text
 $ gitwt ls -s
-  main                 myapp
-  feature/dark-mode    worktrees/myapp/feature-dark-mode
-* feature/search       worktrees/myapp/feature-search
-  fix/login-timeout    worktrees/myapp/fix-login-timeout
-  (detached:ec13cda)   worktrees/myapp/review
+  main                 /home/you/code/myapp
+  feature/dark-mode    /home/you/code/worktrees/myapp/feature-dark-mode
+* feature/search       /home/you/code/worktrees/myapp/feature-search
+  fix/login-timeout    /home/you/code/worktrees/myapp/fix-login-timeout
+  (detached:ec13cda)   /home/you/code/worktrees/myapp/review
 ```
 
 ### `gitwt version` and `gitwt help`
@@ -591,14 +595,65 @@ Files gitwt reads:
 
 ---
 
+## Using gitwt with AI agents
+
+gitwt suits AI coding agents: it never asks a question (apart from approving a setup script), a refused command changes nothing and prints the commands to run instead, and it doesn't use the network unless told to. An agent running it still needs to know a few things, such as that gitwt's `cd` ends with each command, so gitwt comes with a short [agent skill](https://github.com/ashikahmad/gitwt/blob/main/skills/gitwt/SKILL.md). With it, an agent:
+
+- uses gitwt in its own commands: loads it first, gets the worktree's full path, checks exit statuses, and leaves `--force` and `--fetch` to you,
+- never approves a repo's setup script for you: it shows you the command, and you decide,
+- can set gitwt up the way you like: install it, choose where worktrees go, which ignored files to copy and what setup to run. It asks first, and changes things only once you agree.
+
+### Install the skill
+
+**In Claude Code,** as a plugin:
+
+```text
+/plugin install gitwt --marketplace ashikahmad/gitwt
+```
+
+On Claude Code older than 2.1.275, add the marketplace first: `/plugin marketplace add ashikahmad/gitwt`, then `/plugin install gitwt@gitwt`. The skill is then `/gitwt:gitwt`, and Claude also uses it whenever you work with gitwt.
+
+**With the installer:** on a first install, when Claude Code is set up (`~/.claude` exists) and there's a terminal, the installer asks whether to add the skill to `~/.claude/skills/gitwt/` (in `$CLAUDE_CONFIG_DIR` if you set it). Updates don't ask again; they print how to add it. To add it without the question, pass `--skill`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ashikahmad/gitwt/main/install.sh | bash -s -- --skill
+```
+
+Once it's there, installing again updates it (or leaves it as is, with a note, when you install a gitwt version from before the skill). Use the plugin or the installer, not both, or Claude Code lists the skill twice.
+
+**By hand, or for another agent:** the skill is one file, `skills/gitwt/SKILL.md`, in the [Agent Skills](https://agentskills.io/) format that several agents read. Copy the `skills/gitwt` folder into your agent's skills folder, for Claude Code `~/.claude/skills/`.
+
+### Claude Code's own worktrees
+
+`claude --worktree <name>` (and subagents with `isolation: worktree`) normally make a worktree under `.claude/worktrees/`. Claude Code's `WorktreeCreate` and `WorktreeRemove` hooks can hand that to gitwt instead, so these worktrees go where [`gitwt.path`](#where-worktrees-go) says, and get your [`.worktreeinclude` files and approved setup script](#setting-up-new-worktrees). Add to `~/.claude/settings.json` (every repo) or a repo's `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "WorktreeCreate": [{ "hooks": [{ "type": "command",
+      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; n=$(jq -r .name) || exit 1; s=$PWD; w=$(git worktree list --porcelain | sed -n \"s/^worktree //p\" | while IFS= read -r p; do [ -e \"$p\" ] && printf \"%s\\n\" \"$p\"; done); b=$(git for-each-ref --format=\"%(refname)\" refs/heads); gitwt new \"$n\" >&2; [ \"$PWD\" != \"$s\" ] || exit 1; m=$(git rev-parse --absolute-git-dir)/made-by-claude-code; if [ ! -e \"$m\" ]; then e=; while IFS= read -r p; do [ \"$PWD\" -ef \"$p\" ] && e=1; done <<< \"$w\"; [ -z \"$e\" ] || { echo \"$PWD is a worktree you made, so Claude Code does not use it. Pick another name.\" >&2; exit 1; }; if printf \"%s\\n\" \"$b\" | grep -qixF \"$(git symbolic-ref -q HEAD)\"; then : > \"$m\"; else echo new-branch > \"$m\"; fi; fi; pwd'" }] }],
+    "WorktreeRemove": [{ "hooks": [{ "type": "command",
+      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; p=$(jq -r .worktree_path) || exit 1; m=$(git -C \"$p\" rev-parse --absolute-git-dir)/made-by-claude-code; [ -e \"$m\" ] || { echo \"$p is not a worktree Claude Code made, so it was left as is.\" >&2; exit 1; }; if grep -q new-branch \"$m\"; then gitwt remove \"$p\" --branch >&2; else gitwt remove \"$p\" >&2; fi'" }] }]
+  }
+}
+```
+
+- It needs `jq`. Without zsh, use `bash -c` with bash 4 or newer.
+- `claude -w <name>` then runs `gitwt new <name>`: your branch of that name if you have one, else a remote's, else a new branch from the current one. Claude Code's own `worktree-<name>` branch naming no longer applies. A branch that already has a worktree of yours isn't used: the hook fails and asks for another name. The hook marks each worktree it makes (a `made-by-claude-code` file in the worktree's git folder), so `claude -w <name>` again reuses it. It tells a worktree or branch it made from one you had by checking that exact folder and branch, so subagents making worktrees at the same time don't confuse it. A branch whose name differs from yours only in case counts as yours, and is kept.
+- gitwt's output goes to stderr, because Claude Code reads the worktree's path from the last line of stdout. If setup fails, the worktree is still used; if `gitwt new` fails, so does Claude Code's worktree.
+- Removing touches only worktrees the hook made, and goes through `gitwt remove`, so a worktree with uncommitted changes stays, and the hook fails with gitwt's message. The branch is deleted too (`--branch`) only if the hook created it, and then only if its commits are safe elsewhere; a branch you already had is kept.
+- With these hooks, Claude Code no longer copies `.worktreeinclude` files itself; gitwt does, by the same rules.
+
+---
+
 ## Zsh tab-completion
 
 `_gitwt` completes:
 
 - subcommands after `gitwt `,
 - for `new`: local branches that don't have a worktree yet, `--from` and `--fetch`, and one `<remote>/` per remote; after `origin/`, `origin`'s branches you don't have locally, one path part at a time. After `--from` (or in `--from=`), local branches and the `<remote>/` prefixes. Once the branch is written, only the flags you haven't used. Remote branches are never offered by their bare name: type `ori<Tab>` for `origin/`, then the path,
-- for `switch`: branches that have a worktree,
-- for `remove` (and `rm`) and `move`: branches that have a worktree, except the main repo's, or worktree folders when the word starts like a path; `--branch` and `--force` for `remove`, and folders for `move`'s second argument,
+- for `switch`: branches that have a worktree, or worktree folders when the word starts like a path,
+- for `remove` (and `rm`) and `move`: the same, except the main repo's; `--branch` and `--force` for `remove`, and folders for `move`'s second argument,
 - for `list`: `-l`, `--long`, `-s` and `--short`,
 - for `help`: the commands.
 

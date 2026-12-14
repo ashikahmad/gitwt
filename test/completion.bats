@@ -72,21 +72,45 @@ complete() {
   refute_output --partial "fix/c"
 }
 
-@test "CMP-5: switch offers branches with a worktree" {
-  run complete "_gitwt_complete_worktree_branches 0" "" gitwt sw ""
+@test "CMP-5: switch offers branches with a worktree, the main repo's included" {
+  run complete "_gitwt_complete_target 0" "" gitwt sw ""
   assert_output "$(printf '%s\n' main wtb)"
 }
 
 @test "CMP-6 / CMP-7: remove and move leave out the main repo's branch" {
-  run complete _gitwt_complete_target "" gitwt rm ""
+  run complete "_gitwt_complete_target 1" "" gitwt rm ""
   assert_output "wtb"
 }
 
 @test "CMP-9: a path-like word gets worktree folders" {
-  run complete _gitwt_complete_target / gitwt rm /
+  run complete "_gitwt_complete_target 1" / gitwt rm /
   assert_output "$TEST_WORK_DIR/worktrees/myrepo/wtb"
-  run complete _gitwt_complete_target ./ gitwt rm ./
+  run complete "_gitwt_complete_target 1" ./ gitwt rm ./
   assert_output "<folders>"
+}
+
+@test "CMP-9: switch gets worktree folders too, the main repo's included" {
+  run complete "_gitwt_complete_target 0" / gitwt sw /
+  assert_output "$(printf '%s\n' "$TEST_REPO" "$TEST_WORK_DIR/worktrees/myrepo/wtb")"
+}
+
+@test "CMP-9: a word starting with ~ gets folders with ~ for your home folder, as list shows them" {
+  HOME="$TEST_WORK_DIR" run complete "_gitwt_complete_target 0" "~" gitwt sw "~"
+  assert_output "$(printf '%s\n' "~/myrepo" "~/worktrees/myrepo/wtb")"
+  # A trailing slash on HOME changes nothing
+  HOME="$TEST_WORK_DIR/" run complete "_gitwt_complete_target 1" "~" gitwt rm "~"
+  assert_output "~/worktrees/myrepo/wtb"
+  # A folder whose name only starts with the home folder's name keeps its full path
+  HOME="$TEST_WORK_DIR/work" run complete "_gitwt_complete_target 1" "~" gitwt rm "~"
+  assert_output "$TEST_WORK_DIR/worktrees/myrepo/wtb"
+}
+
+@test "CMP-9: switch never offers a bare main repo's folder" {
+  git init -q --bare "$TEST_WORK_DIR/proj.git"
+  git -C "$TEST_WORK_DIR/proj.git" worktree add -q -b trunk "$TEST_WORK_DIR/trunk"
+  cd "$TEST_WORK_DIR/trunk"
+  run complete "_gitwt_complete_target 0" / gitwt sw /
+  assert_output "$TEST_WORK_DIR/trunk"
 }
 
 @test "CMP-2: once the branch is written, new offers only the flags not used yet" {

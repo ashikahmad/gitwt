@@ -37,14 +37,72 @@ teardown() { teardown_repo; }
   assert_output --partial "__PWD__:$(wt origin-x)"
 }
 
-@test "SW-2 / TGT-4: a path fails, printing the cd to use" {
+@test "SW-2 / TGT-2: a worktree's top folder: cd into it, by any spelling" {
   git worktree add -b feat "$(wt feat)" HEAD
   run "$GITWT_RUNNER" switch "$(wt feat)"
-  assert_failure
-  assert_output --partial "switch takes a branch; to go to a folder, use: cd $(wt feat)"
+  assert_success
+  assert_output --partial "Switching to worktree: $(wt feat)"
+  assert_output --partial "__PWD__:$(wt feat)"
+  run "$GITWT_RUNNER" switch ../worktrees/myrepo/feat/
+  assert_success
+  assert_output --partial "__PWD__:$(wt feat)"
+  # Through a symlink to it
+  ln -s "$(wt feat)" "$TEST_WORK_DIR/link"
+  run "$GITWT_RUNNER" switch "$TEST_WORK_DIR/link"
+  assert_success
+  assert_output --partial "__PWD__:$(wt feat)"
+}
+
+@test "SW-2: the main repo's top folder, and ~ for your home folder" {
+  git worktree add -b feat "$(wt feat)" HEAD
+  cd "$(wt feat)"
+  run "$GITWT_RUNNER" switch "$TEST_REPO"
+  assert_success
+  assert_output --partial "__PWD__:$TEST_REPO"
+  HOME="$TEST_WORK_DIR" run "$GITWT_RUNNER" switch "~/worktrees/myrepo/feat"
+  assert_success
+  assert_output --partial "__PWD__:$(wt feat)"
+}
+
+@test "SW-2: a detached worktree, by its path" {
+  git worktree add --detach "$(wt det)" HEAD
+  run "$GITWT_RUNNER" switch "$(wt det)"
+  assert_success
+  assert_output --partial "__PWD__:$(wt det)"
+}
+
+@test "SW-3: already at its top folder, named by path: stay and say so" {
   run "$GITWT_RUNNER" switch .
+  assert_success
+  assert_output --partial "Already at $TEST_REPO"
+}
+
+@test "TGT-3: switch to a path inside a worktree fails, naming its top folder" {
+  git worktree add -b feat "$(wt feat)" HEAD
+  mkdir "$(wt feat)/src"
+  run "$GITWT_RUNNER" switch "$(wt feat)/src"
   assert_failure
-  assert_output --partial "cd ."
+  assert_output --partial "inside a worktree, not its top folder: $(wt feat)"
+  assert_output --partial "To name the whole worktree: gitwt switch $(wt feat)"
+  assert_output --partial "__PWD__:$TEST_REPO"
+}
+
+@test "TGT-5: a folder inside a bare main repo isn't a worktree, and names none" {
+  git init -q --bare "$TEST_WORK_DIR/proj.git"
+  git -C "$TEST_WORK_DIR/proj.git" worktree add -q -b trunk "$TEST_WORK_DIR/trunk"
+  cd "$TEST_WORK_DIR/trunk"
+  run "$GITWT_RUNNER" switch "$TEST_WORK_DIR/proj.git/refs"
+  assert_failure
+  assert_output --partial "not a worktree of this repo: $TEST_WORK_DIR/proj.git/refs"
+  refute_output --partial "gitwt switch $TEST_WORK_DIR/proj.git"
+}
+
+@test "TGT-5: switch to a path that isn't a worktree fails" {
+  mkdir "$TEST_WORK_DIR/plain"
+  run "$GITWT_RUNNER" switch "$TEST_WORK_DIR/plain"
+  assert_failure
+  assert_output --partial "not a worktree of this repo: $TEST_WORK_DIR/plain"
+  assert_output --partial "__PWD__:$TEST_REPO"
 }
 
 @test "SW-3: already at its top folder: stay and say so" {
@@ -63,7 +121,7 @@ teardown() { teardown_repo; }
   assert_output --partial "__PWD__:$(wt feat)"
 }
 
-@test "SW-5: no branch fails with usage" {
+@test "SW-5: no target fails with usage" {
   run "$GITWT_RUNNER" switch
   assert_failure
   assert_output --partial "Usage: gitwt switch"
@@ -107,29 +165,45 @@ teardown() { teardown_repo; }
   assert_output --partial "gitwt list"
 }
 
-@test "TGT-9: a PATH as list shows it names the full path" {
+@test "Q12: a PATH copied from gitwt list works from another worktree" {
+  git worktree add -b feat "$(wt feat)" HEAD
+  git worktree add -b other "$(wt other)" HEAD
+  cd "$(wt other)"
+  local shown
+  shown="$(HOME="$TEST_WORK_DIR" "$GITWT_RUNNER" list | awk '$1 == "feat" { print $NF }')"
+  assert_equal "$shown" "~/worktrees/myrepo/feat"
+  HOME="$TEST_WORK_DIR" run "$GITWT_RUNNER" switch "$shown"
+  assert_success
+  assert_output --partial "__PWD__:$(wt feat)"
+}
+
+@test "TGT-9: a path in the style of 0.3.0's list is a branch name, so nothing of that name" {
   git worktree add -b feat "$(wt feat)" HEAD
   run "$GITWT_RUNNER" switch worktrees/myrepo/feat
   assert_failure
-  assert_output --partial "the path 'gitwt list' shows"
-  assert_output --partial "cd $(wt feat)"
+  assert_output --partial "no branch or worktree named 'worktrees/myrepo/feat'"
+  assert_output --partial "gitwt list"
 }
 
-@test "TGT-10: a stale worktree names gitwt remove" {
+@test "TGT-10: a stale worktree, by branch or by its old folder, names gitwt remove" {
   git worktree add -b gone "$(wt gone)" HEAD
   rm -rf "$(wt gone)"
   run "$GITWT_RUNNER" switch gone
   assert_failure
   assert_output --partial "folder is gone"
   assert_output --partial "gitwt remove gone"
+  run "$GITWT_RUNNER" switch "$(wt gone)"
+  assert_failure
+  assert_output --partial "folder is gone"
+  assert_output --partial "gitwt remove gone"
 }
 
-@test "TGT-11: the detached label prints the cd to use" {
+@test "TGT-11: the detached label names gitwt switch with its path" {
   git worktree add --detach "$(wt det)" HEAD
   local sha
   sha="$(git rev-parse --short=7 HEAD)"
   run "$GITWT_RUNNER" switch "(detached:$sha)"
   assert_failure
   assert_output --partial "label 'gitwt list' shows for a detached worktree"
-  assert_output --partial "cd $(wt det)"
+  assert_output --partial "To name it by its path: gitwt switch $(wt det)"
 }

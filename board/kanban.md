@@ -1,6 +1,6 @@
 # Kanban Board
 
-<!-- Config: Last Task ID: 39 -->
+<!-- Config: Last Task ID: 40 -->
 <!-- Format: v3 -->
 
 ## ⚙️ Configuration
@@ -536,11 +536,12 @@ Not fixed: zsh's `warn_nested_var` warns once per row, since the helpers set the
 - site/index.html
 
 ### TASK-034 | Publish a website with a landing page and the usage guide
-**Status**: in-review  
+**Status**: done  
 **Priority**: Medium  
 **Category**: Documentation  
 **Created**: 2026-11-06  
 **Started**: 2026-11-06  
+**Finished**: 2026-12-13  
 **Tags**: #docs  
 
 gitwt has no website. The README and usage guide are only readable on GitHub.
@@ -551,7 +552,7 @@ gitwt has no website. The README and usage guide are only readable on GitHub.
 - [x] Catppuccin Latte in light mode and Frappé in dark, following the system, with a green accent
 - [x] A GitHub Actions workflow that builds and deploys from `main`
 - [x] Set Settings → Pages → Source to "GitHub Actions" (repo owner)
-- [ ] Release `dev` to `main`, then check the live site
+- [x] Release `dev` to `main`, then check the live site
 - [x] Link the site from the README and `gitwt help` once it's live
 - [x] Docs sidebar lists the guide's own sections: one page per section, commands as child pages, old one-page links forwarded, links checked at every deploy
 
@@ -563,6 +564,7 @@ gitwt has no website. The README and usage guide are only readable on GitHub.
 **Modified files**:
 - site/ (new)
 - .github/workflows/pages.yml (new)
+**Checked live** (2026-12-13, after v0.3.0): the Pages deploy from `main` succeeded; `/`, `/docs/`, `/docs/install/` and `/playground/` load, and `/docs/install/` has the `#whats-supported` anchor that gitwt's and the installer's bash 3.2 messages link to.
 
 ### TASK-035 | Pick a worktree to switch to with gitwt sw and no branch name
 **Status**: backlog  
@@ -592,11 +594,12 @@ Switching needs the branch name typed out. `gitwt sw` with no branch only prints
 **Related**: TASK-033 (`ls -s`), TASK-020 (switching to detached worktrees).
 
 ### TASK-036 | Install with one command, without cloning
-**Status**: in-review  
+**Status**: done  
 **Priority**: High  
 **Category**: Install  
 **Created**: 2026-11-06  
 **Started**: 2026-11-06  
+**Finished**: 2026-12-13  
 **Tags**: #feature  
 
 `install.sh` copies `gitwt.sh` and `_gitwt` from the folder it's in, so installing needs a clone. Piped from the web it fails on the first copy.
@@ -610,7 +613,7 @@ Switching needs the branch name typed out. `gitwt sw` with no branch only prints
 - [x] Show the one-liner on the website's landing page, Homebrew-style, and in the README, guide and `gitwt help`
 - [x] Add tests, without network access
 - [x] At release: tag `v0.2.0`, then check the one-liner works
-- [ ] At release: open the link in gitwt's and the installer's bash 3.2 messages (the site's guide, `#whats-supported`), and the guide's links to Homebrew's bash and Apple's zsh page (not reachable from the cloud session)
+- [x] At release: open the link in gitwt's and the installer's bash 3.2 messages (the site's guide, `#whats-supported`), and the guide's links to Homebrew's bash and Apple's zsh page (not reachable from the cloud session)
 
 **Notes**:
 **Design**: running the same command again updates gitwt. Running `install.sh` from a clone works as before. The docs also show downloading `install.sh`, reading it, then running it, for people who'd rather not pipe a script into a shell. A Homebrew formula was considered and left for later: it needs a separate tap repository and people would still add the `source` lines themselves.
@@ -629,6 +632,7 @@ Tests: 18 in `test/install.bats`, with a fake curl serving the repo's own files,
 - site/index.html
 
 **Reviews**: two independent reviews of PR #10, each finding fixed with a test that fails on the reviewed code. The first: a zsh user with only `.bashrc` got no zsh setup; a created `.zshrc` lacked `compinit`; links to another copy were overwritten; the existing-line check matched too much and too little; a cut-short download could exit 0 half done; plus nits and docs. The second: old `.zprofile` lines counted though completion never turned on; macOS bash login shells don't read `.bashrc`; piped, `BASH_SOURCE` can be `main`, so local files were installed unchecked; sourcing from zsh closed the shell; a dangling link broke the install; `.zshenv` output leaked into `ZDOTDIR`; quoted text passed for source lines; a deferred `compinit` lost completion (`_gitwt` now registers at the next prompt). Also: a clear warning when the login shell is bash 3.2, and a "What's supported" table in the guide, README and site. Install tests: 52; full suite 207/207.
+**Checked live** (2026-12-13): the one-liner installs v0.3.0 from its tag, fresh and over 0.2.0, with files identical to the tag. The bash 3.2 messages now link `/docs/install/#whats-supported`, which exists on the live site; the guide's links to Homebrew's bash formula and Apple's zsh page open.
 
 ### TASK-037 | Add bash tab-completion, if people ask for it
 **Status**: backlog  
@@ -689,4 +693,19 @@ TASK-035 adds a picker to `gitwt sw` with no branch. The other commands that tak
 **Why**: zsh completion has to keep remote branches behind `<remote>/` prefixes to stay usable with hundreds of them (PR #13); fzf filters a flat list by any part of the name.
 
 **Related**: TASK-035 (`sw` picker, built first), PR #14 (behaviour spec).
+
+### TASK-040 | Let AI agents use gitwt and help set it up, with an agent skill
+**Status**: done  
+**Priority**: Medium  
+**Category**: Install  
+**Created**: 2026-12-12  
+**Finished**: 2026-12-13  
+**Tags**: #feature  
+
+AI coding agents don't know gitwt, so they fall back to raw `git worktree` and can't help a user install or configure it. Done means: an agent skill that uses gitwt and helps set it up to the user's preference; a Claude Code plugin to install it; `install.sh --skill`; the guide, README and landing page say how to get it. Branch `feat/agent-skill`; ships after v0.3.0.
+
+**Notes**:
+Built on `feat/agent-skill` (rebased onto v0.3.0): the skill, plugin files, `install.sh --skill` with 11 installer tests, a guide section, a README section and a landing-page card. Full suite 406 in bash and zsh on macOS, 2 skips. PR into `dev` being opened. The plugin install works only once this reaches `main`: the marketplace reads the default branch.
+PR #17 open into `dev` (https://github.com/ashikahmad/gitwt/pull/17), rebased onto 73740cd; 406 tests pass in bash and zsh.
+Result: merged into dev as #17 (merge 5954604) on 2026-12-13, after an independent review whose five findings were fixed in 92880bf. Ships in the next release; the plugin install works once it reaches main.
 

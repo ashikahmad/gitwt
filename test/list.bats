@@ -2,7 +2,9 @@
 
 load 'test_helper'
 
-setup() { setup_repo; }
+# Worktrees go in $TEST_WORK_DIR/worktrees, so with it as the home folder the table shows
+# ~/myrepo and ~/worktrees/myrepo/<x> (LS-5)
+setup() { setup_repo; export HOME="$TEST_WORK_DIR"; }
 teardown() { teardown_repo; }
 
 @test "list: shows main branch" {
@@ -59,13 +61,13 @@ teardown() { teardown_repo; }
 # MARK: - ls -s / --short
 # -----------------------------------------------------------------------------
 
-@test "list -s: branch and path only, no header or status columns" {
+@test "LS-3: list -s: branch and full path only, no header or status columns" {
   git worktree add -q -b feat "$TEST_WORK_DIR/worktrees/myrepo/feat" HEAD
 
   run "$GITWT_RUNNER" ls -s
   assert_success
-  assert_line --regexp '^\* main +myrepo$'
-  assert_line --regexp '^  feat +worktrees/myrepo/feat$'
+  assert_line --regexp "^\\* main +$TEST_REPO\$"
+  assert_line --regexp "^  feat +$TEST_WORK_DIR/worktrees/myrepo/feat\$"
   refute_output --partial "BRANCH"
   refute_output --partial "clean"
 }
@@ -87,7 +89,7 @@ teardown() { teardown_repo; }
   cd "$TEST_REPO/.worktrees/feat"
   run "$GITWT_RUNNER" ls -s
   assert_success
-  assert_line --regexp '^\* feat +myrepo/.worktrees/feat$'
+  assert_line --regexp "^\\* feat +$TEST_REPO/.worktrees/feat\$"
   assert_line --regexp '^  main '
 }
 
@@ -98,19 +100,42 @@ teardown() { teardown_repo; }
 
   run "$GITWT_RUNNER" ls -s
   assert_success
-  assert_line --regexp '^  \(detached:[0-9a-f]{7}\) +worktrees/myrepo/det$'
-  assert_line --regexp '^  \(stale\) +worktrees/myrepo/gone$'
+  assert_line --regexp "^  \\(detached:[0-9a-f]{7}\\) +$TEST_WORK_DIR/worktrees/myrepo/det\$"
+  assert_line --regexp "^  \\(stale\\) +$TEST_WORK_DIR/worktrees/myrepo/gone\$"
   assert_output --partial "  gitwt remove gone"
 }
 
-@test "list -s: a worktree outside the repo's parent folder shows its full path" {
-  local elsewhere; elsewhere="$(mktemp -d)"
+@test "LS-5: a worktree outside your home folder shows its plain full path, in the table and -s" {
+  local elsewhere; elsewhere="$(cd "$(mktemp -d)" && pwd -P)"
   git worktree add -q -b far "$elsewhere/far" HEAD
 
+  run "$GITWT_RUNNER" ls
+  assert_success
+  assert_line --regexp "^  far +- +[0-9a-z ]+ ago +$elsewhere/far\$"
   run "$GITWT_RUNNER" ls -s
   assert_success
-  assert_line --regexp "^  far +$(cd "$elsewhere" && pwd -P)/far$"
+  assert_line --regexp "^  far +$elsewhere/far\$"
   rm -rf "$elsewhere"
+}
+
+@test "LS-5 / LS-3: the table writes your home folder ~, and -s never does" {
+  git worktree add -q -b feat "$TEST_WORK_DIR/worktrees/myrepo/feat" HEAD
+  run "$GITWT_RUNNER" ls
+  assert_success
+  assert_line --regexp '^  feat +- +[0-9a-z ]+ ago +~/worktrees/myrepo/feat$'
+  run "$GITWT_RUNNER" ls -s
+  refute_output --partial "~"
+  # The main repo as your home folder itself shows as ~
+  HOME="$TEST_REPO" run "$GITWT_RUNNER" ls
+  assert_line --regexp '^\* main +- +[0-9a-z ]+ ago +~$'
+}
+
+@test "LS-5: a symlinked home folder is still written ~" {
+  git worktree add -q -b feat "$TEST_WORK_DIR/worktrees/myrepo/feat" HEAD
+  ln -s "$TEST_WORK_DIR" "$TEST_WORK_DIR/homelink"
+  HOME="$TEST_WORK_DIR/homelink" run "$GITWT_RUNNER" ls
+  assert_success
+  assert_line --regexp '^  feat +- +[0-9a-z ]+ ago +~/worktrees/myrepo/feat$'
 }
 
 @test "list -s: runs a single git command, however many worktrees" {
@@ -141,7 +166,7 @@ path_columns() {
   while IFS= read -r line; do
     n=$((n + 1))
     [[ $n -eq 2 || -z "$line" || "$line" == __PWD__* || "$line" == Tip:* ]] && continue
-    before="${line%%@(PATH|myrepo|worktrees/)*}"
+    before="${line%%@(PATH|\~/)*}"
     echo "${#before}"
   done <<< "$output" | sort -u
 }
@@ -182,13 +207,13 @@ path_columns() {
 
   run "$GITWT_RUNNER" ls
   assert_success
-  assert_line --regexp '^\* main +1 behind +[0-9a-z ]+ ago +myrepo$'
-  assert_line --regexp '^  feat +2 ahead +[0-9a-z ]+ ago +worktrees/myrepo/feat$'
+  assert_line --regexp '^\* main +1 behind +[0-9a-z ]+ ago +~/myrepo$'
+  assert_line --regexp '^  feat +2 ahead +[0-9a-z ]+ ago +~/worktrees/myrepo/feat$'
 
   run "$GITWT_RUNNER" ls -l
   assert_success
-  assert_line --regexp '^\* main +1 behind +✓ clean +[0-9a-z ]+ ago +myrepo$'
-  assert_line --regexp '^  feat +2 ahead +✓ clean +[0-9a-z ]+ ago +worktrees/myrepo/feat$'
+  assert_line --regexp '^\* main +1 behind +✓ clean +[0-9a-z ]+ ago +~/myrepo$'
+  assert_line --regexp '^  feat +2 ahead +✓ clean +[0-9a-z ]+ ago +~/worktrees/myrepo/feat$'
 }
 
 @test "list: more worktrees than run at once all come out, in order" {
@@ -200,7 +225,7 @@ path_columns() {
   run "$GITWT_RUNNER" ls -l
   assert_success
   assert_equal "$(printf '%s\n' "$output" | grep -c 'worktrees/myrepo/w')" "11"
-  assert_line --regexp '^  w09 +- +1 untracked +[0-9a-z ]+ ago +worktrees/myrepo/w09$'
+  assert_line --regexp '^  w09 +- +1 untracked +[0-9a-z ]+ ago +~/worktrees/myrepo/w09$'
   assert_equal "$(printf '%s\n' "$output" | grep -o 'myrepo/w[0-9]*$' | tr '\n' ' ')" \
     "myrepo/w01 myrepo/w02 myrepo/w03 myrepo/w04 myrepo/w05 myrepo/w06 myrepo/w07 myrepo/w08 myrepo/w09 myrepo/w10 myrepo/w11 "
 }
@@ -253,15 +278,15 @@ log_git_calls() {
   cd "$TEST_WORK_DIR/trunk"
   run "$GITWT_RUNNER" ls
   assert_success
-  assert_line --regexp '^  \(bare\) +- +- +proj\.git$'
+  assert_line --regexp '^  \(bare\) +- +- +~/proj\.git$'
   assert_line --regexp '^\* trunk '
 
   run "$GITWT_RUNNER" ls -l
-  assert_line --regexp '^  \(bare\) +- +- +- +proj\.git$'
+  assert_line --regexp '^  \(bare\) +- +- +- +~/proj\.git$'
   refute_output --partial "(detached:)"
 
   run "$GITWT_RUNNER" ls -s
-  assert_line --regexp '^  \(bare\) +proj\.git$'
+  assert_line --regexp "^  \\(bare\\) +$TEST_WORK_DIR/proj\\.git\$"
 }
 
 @test "list -l: works with an unusable TMPDIR" {
@@ -279,7 +304,7 @@ log_git_calls() {
   run "$GITWT_RUNNER" ls
   assert_success
   assert_line --index 0 --regexp '^  BRANCH +SYNC +LAST COMMIT +PATH$'
-  assert_line --regexp '^  feat +- +[0-9a-z ]+ ago +worktrees/myrepo/feat   \(locked\)$'
+  assert_line --regexp '^  feat +- +[0-9a-z ]+ ago +~/worktrees/myrepo/feat   \(locked\)$'
 }
 
 @test "list: a worktree path with a tab is shown and checked correctly" {
@@ -289,11 +314,11 @@ log_git_calls() {
 
   run "$GITWT_RUNNER" ls -l
   assert_success
-  assert_line --regexp $'^  tabby +- +1 untracked +[0-9a-z ]+ ago +worktrees/myrepo/a\tb$'
+  assert_line --regexp $'^  tabby +- +1 untracked +[0-9a-z ]+ ago +~/worktrees/myrepo/a\tb$'
 
   cd "$wt"
   run "$GITWT_RUNNER" ls -s
-  assert_line --regexp $'^\\* tabby +worktrees/myrepo/a\tb$'
+  assert_line --regexp "^\\* tabby +$TEST_WORK_DIR/worktrees/myrepo/a"$'\t'"b\$"
 }
 
 @test "list -l: conflicts get their own count" {
@@ -401,7 +426,7 @@ with_upstream_ahead() {
 
   run "$GITWT_RUNNER" ls
   assert_success
-  assert_line --regexp '^\* main +- +[0-9a-z ]+ ago +myrepo$'
+  assert_line --regexp '^\* main +- +[0-9a-z ]+ ago +~/myrepo$'
   assert_line --regexp '^  feat +- +[0-9a-z ]+ ago +'
 }
 
@@ -415,8 +440,8 @@ with_upstream_ahead() {
   cd "$repo"
   run "$GITWT_RUNNER" ls
   assert_success
-  assert_line --regexp '^\* main +- +[0-9a-z ]+ ago +sha256repo$'
-  assert_line --regexp '^  fresh +- +- +fresh$'
+  assert_line --regexp '^\* main +- +[0-9a-z ]+ ago +~/sha256repo$'
+  assert_line --regexp '^  fresh +- +- +~/fresh$'
 }
 
 @test "LS-4: -l and -s together fail" {
