@@ -105,6 +105,18 @@ complete() {
   assert_output "$TEST_WORK_DIR/worktrees/myrepo/wtb"
 }
 
+@test "CMP-9: folders are quoted for the command line, so a space or \$( ) stays in the name" {
+  git worktree add -q -b spa "$TEST_WORK_DIR/worktrees/myrepo/sp ace" HEAD
+  git worktree add -q -b inj "$TEST_WORK_DIR/worktrees/myrepo/inj\$(id)" HEAD
+  run complete "_gitwt_complete_target 1" / gitwt remove /
+  assert_line "$TEST_WORK_DIR/worktrees/myrepo/sp\\ ace"
+  assert_line "$TEST_WORK_DIR/worktrees/myrepo/inj\\\$\\(id\\)"
+  # After ~, only the part after ~/ is quoted, so the shell still expands ~
+  HOME="$TEST_WORK_DIR" run complete "_gitwt_complete_target 1" "~" gitwt remove "~"
+  assert_line "~/worktrees/myrepo/sp\\ ace"
+  assert_line "~/worktrees/myrepo/inj\\\$\\(id\\)"
+}
+
 @test "CMP-9: switch never offers a bare main repo's folder" {
   git init -q --bare "$TEST_WORK_DIR/proj.git"
   git -C "$TEST_WORK_DIR/proj.git" worktree add -q -b trunk "$TEST_WORK_DIR/trunk"

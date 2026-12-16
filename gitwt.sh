@@ -348,7 +348,7 @@ _gitwt_explain_existing_path() {
 
   # git records physical paths, and the configured path may go through a symlink
   local physical owner
-  physical="$(cd "$worktree_path" && pwd -P)"
+  physical="$(_gitwt_physical "$worktree_path")"
 
   if owner="$(_gitwt_worktree_owner "$physical")"; then
     if [[ -n "$owner" ]]; then
@@ -364,7 +364,7 @@ _gitwt_explain_existing_path() {
 
   if [[ -e "$worktree_path/.git" ]]; then
     local other_repo
-    other_repo="$(cd "$worktree_path" && _gitwt_main_repo_root)"
+    other_repo="$(cd -- "$worktree_path" >/dev/null 2>&1 && _gitwt_main_repo_root)"
     if [[ -n "$other_repo" ]]; then
       echo "It's a checkout of another repo: $other_repo" >&2
       echo "Tip: repos with the same folder name, or a gitwt.path without {repo}, map to the same place. Set a different gitwt.path in one of them." >&2

@@ -144,6 +144,29 @@ run_hook() {
   teardown_repo
 }
 
+@test "skill: the guide's hooks work from any folder, and fail on input without a name or path" {
+  command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
+  setup_repo
+  guide_hooks
+  run_hook "$HOOK_CREATE" '{"name":"far"}'
+  assert_success
+  # Claude Code may run the remove hook from a folder outside the repo
+  cd "$BATS_TEST_TMPDIR"
+  run_hook "$HOOK_REMOVE" "{\"worktree_path\":\"$(wt far)\"}"
+  assert_success
+  [[ ! -e "$(wt far)" ]]
+  cd "$TEST_REPO"
+
+  run_hook "$HOOK_CREATE" '{"session_id":"s"}'
+  assert_failure
+  assert_output ""
+  run git -C "$TEST_REPO" branch --list null
+  assert_output ""
+  run_hook "$HOOK_REMOVE" '{"session_id":"s"}'
+  assert_failure
+  teardown_repo
+}
+
 @test "skill: with the guide's hook, a failed setup script still gives Claude Code the worktree" {
   command -v jq >/dev/null && command -v zsh >/dev/null || skip "needs jq and zsh"
   setup_repo

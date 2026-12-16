@@ -53,8 +53,9 @@ _gitwt() {
 }
 
 # A <target>: branches with a worktree; with <skip_main> 1 (`remove`, `move`), not the main
-# repo's, which can't be removed or moved. A word written as a path (./ ../ / ~) gets those
-# worktrees' folders. Returns 0 when it completed a path.
+# repo's, which can't be removed or moved. A word starting with / or ~ gets those worktrees'
+# folders; one starting with . (./ ../) gets any folder, as it's relative to where you are.
+# Returns 0 when it completed a path.
 _gitwt_complete_target() {
   if [[ "$PREFIX" == (.|/|\~)* ]]; then
     if [[ "$PREFIX" == (/|\~)* ]]; then
@@ -66,19 +67,18 @@ _gitwt_complete_target() {
         /^bare$/     { bare = 1 }
         END          { out() }')}")
       dirs=("${(@)dirs:#}")
-      # A word starting with ~ gets ~ for your home folder, as gitwt list shows paths
-      if [[ "$PREFIX" == \~* ]]; then
-        local home="${HOME%/}" d
-        local -a tilded
-        for d in "${dirs[@]}"; do
-          if [[ -n "$home" && "$d" == "$home" ]]; then tilded+=("~")
-          elif [[ -n "$home" && "$d" == "$home/"* ]]; then tilded+=("~/${d#"$home/"}")
-          else tilded+=("$d")
-          fi
-        done
-        dirs=("${tilded[@]}")
-      fi
-      (( ${#dirs} )) && compadd -Q -- "${dirs[@]}"
+      # Each folder quoted for the command line, so a space or $( ) in its name stays part
+      # of it. A word starting with ~ gets ~ for your home folder, as gitwt list shows paths,
+      # left unquoted so the shell expands it.
+      local home="${HOME%/}" d
+      local -a quoted
+      for d in "${dirs[@]}"; do
+        if [[ "$PREFIX" == \~* && -n "$home" && "$d" == "$home" ]]; then quoted+=("~")
+        elif [[ "$PREFIX" == \~* && -n "$home" && "$d" == "$home/"* ]]; then quoted+=("~/${(q)${d#"$home/"}}")
+        else quoted+=("${(q)d}")
+        fi
+      done
+      (( ${#quoted} )) && compadd -Q -- "${quoted[@]}"
     else
       _files -/
     fi
