@@ -363,7 +363,7 @@ Runs after `gitwt new` adds a worktree (NEW-51), never otherwise.
 | CMP-6 | `gitwt remove <Tab>` | Branches with a worktree, except the main repo's; `--branch`, `--force` | ✎ |
 | CMP-7 | `gitwt move <Tab>` | Branches with a worktree, except the main repo's; then folders | ✓ |
 | CMP-8 | `gitwt list <Tab>` | `-l`, `--long`, `-s`, `--short` | ✓ |
-| CMP-9 | `gitwt remove ./<Tab>` (also `switch`, `move`) | Worktree folders; `switch` offers the main repo's too | ✚ |
+| CMP-9 | `gitwt remove /<Tab>` or `~<Tab>` (also `switch`, `move`) | Worktree folders, quoted for the command line, with `~` kept for a word that starts with it; `switch` offers the main repo's too. After `./` or `../`, any folder, since that's relative to where you are | ✚ |
 | CMP-10 | `gitwt help <Tab>` | The commands, by their full names | ✚ |
 
 Completion never offers bare remote branch names: type `ori<Tab>` for `origin/`, then the path.

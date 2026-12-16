@@ -49,9 +49,10 @@ _gitwt_normalize_path() {
   }'
 }
 
-# Prints the physical path of an existing folder, or nothing.
+# Prints the physical path of an existing folder, or nothing. cd's own output (from CDPATH,
+# or a zsh chpwd hook that prints) is dropped, so only the path is printed.
 _gitwt_physical() {
-  [[ -d "$1" ]] && (cd "$1" 2>/dev/null && pwd -P)
+  [[ -d "$1" ]] && (cd -- "$1" >/dev/null 2>&1 && pwd -P)
 }
 
 # Prints the physical path of a folder that may no longer exist: its parent's physical path

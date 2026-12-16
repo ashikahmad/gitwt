@@ -631,9 +631,9 @@ Once it's there, installing again updates it (or leaves it as is, with a note, w
 {
   "hooks": {
     "WorktreeCreate": [{ "hooks": [{ "type": "command",
-      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; n=$(jq -r .name) || exit 1; s=$PWD; w=$(git worktree list --porcelain | sed -n \"s/^worktree //p\" | while IFS= read -r p; do [ -e \"$p\" ] && printf \"%s\\n\" \"$p\"; done); b=$(git for-each-ref --format=\"%(refname)\" refs/heads); gitwt new \"$n\" >&2; [ \"$PWD\" != \"$s\" ] || exit 1; m=$(git rev-parse --absolute-git-dir)/made-by-claude-code; if [ ! -e \"$m\" ]; then e=; while IFS= read -r p; do [ \"$PWD\" -ef \"$p\" ] && e=1; done <<< \"$w\"; [ -z \"$e\" ] || { echo \"$PWD is a worktree you made, so Claude Code does not use it. Pick another name.\" >&2; exit 1; }; if printf \"%s\\n\" \"$b\" | grep -qixF \"$(git symbolic-ref -q HEAD)\"; then : > \"$m\"; else echo new-branch > \"$m\"; fi; fi; pwd'" }] }],
+      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; n=$(jq -er .name) || exit 1; s=$PWD; w=$(git worktree list --porcelain | sed -n \"s/^worktree //p\" | while IFS= read -r p; do [ -e \"$p\" ] && printf \"%s\\n\" \"$p\"; done); b=$(git for-each-ref --format=\"%(refname)\" refs/heads); gitwt new \"$n\" >&2; [ \"$PWD\" != \"$s\" ] || exit 1; m=$(git rev-parse --absolute-git-dir)/made-by-claude-code; if [ ! -e \"$m\" ]; then e=; while IFS= read -r p; do [ \"$PWD\" -ef \"$p\" ] && e=1; done <<< \"$w\"; [ -z \"$e\" ] || { echo \"$PWD is a worktree you made, so Claude Code does not use it. Pick another name.\" >&2; exit 1; }; if printf \"%s\\n\" \"$b\" | grep -qixF \"$(git symbolic-ref -q HEAD)\"; then : > \"$m\"; else echo new-branch > \"$m\"; fi; fi; pwd'" }] }],
     "WorktreeRemove": [{ "hooks": [{ "type": "command",
-      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; p=$(jq -r .worktree_path) || exit 1; m=$(git -C \"$p\" rev-parse --absolute-git-dir)/made-by-claude-code; [ -e \"$m\" ] || { echo \"$p is not a worktree Claude Code made, so it was left as is.\" >&2; exit 1; }; if grep -q new-branch \"$m\"; then gitwt remove \"$p\" --branch >&2; else gitwt remove \"$p\" >&2; fi'" }] }]
+      "command": "zsh -c 'source ~/.config/gitwt/gitwt.sh || exit 1; p=$(jq -er .worktree_path) && cd \"$p\" || exit 1; m=$(git rev-parse --absolute-git-dir)/made-by-claude-code; [ -e \"$m\" ] || { echo \"$p is not a worktree Claude Code made, so it was left as is.\" >&2; exit 1; }; if grep -q new-branch \"$m\"; then gitwt remove \"$p\" --branch >&2; else gitwt remove \"$p\" >&2; fi'" }] }]
   }
 }
 ```
@@ -652,7 +652,7 @@ Once it's there, installing again updates it (or leaves it as is, with a note, w
 
 - subcommands after `gitwt `,
 - for `new`: local branches that don't have a worktree yet, `--from` and `--fetch`, and one `<remote>/` per remote; after `origin/`, `origin`'s branches you don't have locally, one path part at a time. After `--from` (or in `--from=`), local branches and the `<remote>/` prefixes. Once the branch is written, only the flags you haven't used. Remote branches are never offered by their bare name: type `ori<Tab>` for `origin/`, then the path,
-- for `switch`: branches that have a worktree, or worktree folders when the word starts like a path,
+- for `switch`: branches that have a worktree, or worktree folders when the word starts with `/` or `~` (after `./` or `../`, any folder),
 - for `remove` (and `rm`) and `move`: the same, except the main repo's; `--branch` and `--force` for `remove`, and folders for `move`'s second argument,
 - for `list`: `-l`, `--long`, `-s` and `--short`,
 - for `help`: the commands.
@@ -665,37 +665,54 @@ Source it after `compinit` in `~/.zshrc`; the installer adds it at the end, whic
 
 ## Troubleshooting
 
+Most errors end with the command to run next. This table says why each happens. Messages are shortened: `x` is the branch you named, `…` stands for paths and names.
+
 | Message | Meaning | Fix |
 |---|---|---|
-| `branch 'x' already has a worktree` | `x` is checked out in a worktree | `gitwt switch x` |
+| `not inside a git repo` | You ran it outside a repo | `cd` into the repo |
+| `no branch or worktree named 'x'` | Nothing has that name | `gitwt list` |
+| `'x' has no worktree.` | `x` is a local branch without one | `gitwt new x` to make one; `gitwt remove x --branch` to delete the branch |
+| `… names a branch on 'origin', and worktrees hold local branches` | `origin/x` is the remote's branch, which has no worktree | Use `x`, or `gitwt new origin/x` |
+| `… is the label 'gitwt list' shows for a detached worktree, not its name` | `(detached:…)` names nothing | Use its PATH from `gitwt list`; the next line prints the command |
+| `… is inside a worktree, not its top folder` | A path must be a worktree's top folder | Use the path the next line prints |
+| `not a worktree of this repo` | That folder isn't one of this repo's worktrees | `gitwt list` |
+| `the worktree's folder is gone` | The folder was deleted outside git | `gitwt remove x` drops that one record |
 | `worktree path already exists` | The folder is taken; the next line says by what | See [Path clashes](#path-clashes) |
-| `base branch 'x' does not exist locally` | `--from` needs a local branch | `git branch x origin/x`, or pick another base |
-| `could not determine current branch` | You're on a detached HEAD, or not in a git repo | Use `--from <base>`, or `cd` into the repo |
-| `could not fetch 'x' from 'origin'` | `--fetch` failed | Check the network and `git remote -v` |
+| `isn't a valid branch name` | git refuses the name | Pick another name |
+| `--from '…': no branch, remote branch, tag or commit by that name` | `--from` takes a local or remote branch, a tag or a commit, and nothing matched | Check the name; add `--fetch` if it's new on the remote |
+| `--from is only for new branches` | `x` already exists, here or on a remote | Drop `--from`, or pick a new name |
+| `no current branch to start from (you're on a detached HEAD)` | Without `--from`, a new branch starts from the current one | Add `--from <base>` |
+| `'x' is on several remotes` | gitwt can't tell which remote's `x` you mean | Run one of the commands it lists, such as `gitwt new origin/x` |
+| `couldn't fetch …` | `--fetch` failed, and nothing was changed | Check the network and `git remote -v` |
+| `… have diverged (N and M commits)` | Your branch and the remote's each have commits the other lacks | Run one of the commands it prints |
+| `… is checked out at …, N commit(s) behind …` | `--fetch` won't move a branch that's checked out somewhere | Run the `merge --ff-only` command it prints |
 | `gitwt.path can't use shell variables` | The template has `$HOME` or similar | Use `~` or a full path |
 | `gitwt.path must contain {slug} or {branch}` | Every worktree would get one folder | Add `{slug}` or `{branch}` |
 | `gitwt.path has an unknown placeholder` | A typo such as `{rpeo}` | Use `{repo}`, `{slug}` or `{branch}` |
 | `… is inside the main repo and not ignored` | The worktree shows as untracked in the main repo | Run the `.git/info/exclude` line it prints |
-| `could not copy N file(s) listed in .worktreeinclude` | Something blocked a copy, often a file where a folder should be | Read the `could not copy '<file>'` lines above it |
-| `… is not approved, skipping it` | No terminal to ask on | Run `gitwt new` in a terminal, or approve in advance |
+| `worktree added, but N file(s) listed in .worktreeinclude weren't copied` | Something blocked a copy, often a file where a folder should be | Read the `could not copy '<file>'` lines above it |
+| `… is not approved, so it was skipped` | No terminal to ask on | Run `gitwt new` in a terminal, or approve in advance |
 | `… is not executable, skipping it` | `.gitwt/post-create` lacks the executable bit | `chmod +x .gitwt/post-create` and commit |
 | `gitwt.postCreate is set to '…', but that file doesn't exist in the new worktree` | The branch doesn't have the script | Commit it to the branch, or change `gitwt.postCreate` |
 | `gitwt.postCreate is set to '…', but that file isn't executable` | Missing executable bit | `chmod +x <file>` and commit |
 | `gitwt.postCreate must be a path inside the repo` | The path is absolute or uses `..` | Use a path relative to the repo root |
 | `… failed. The worktree was still created.` | The setup script exited with an error | Fix it and run it by hand in the worktree |
-| `no worktree found for branch 'x'` | `x` has no worktree | `gitwt list` |
-| `'x' is already at: …` | `move` without a path, and it's already where `gitwt.path` puts it | Nothing to do |
-| `is on a different drive` | `move` across drives isn't possible | Remove it, then run the `git worktree add` command it prints |
-| `is locked, so git won't move it` | Someone locked the worktree | `git worktree unlock <path>` if that's safe |
-| `can't move a worktree that contains submodules` | A git limitation | Remove it, then run the `git worktree add` command it prints |
-| `is a file, so it can't hold the destination` | Part of the `move` path is a file | Pick another path |
-| `the worktree's folder is gone` | The folder was deleted outside git | `gitwt remove <branch>` drops that one record |
+| `that's the main repo, which can't be removed` (or `moved`) | You named the main repo, or its branch | Nothing to do |
 | `that worktree has uncommitted changes or untracked files` | `remove` won't discard work | Commit or stash, or `gitwt remove x --force` if you're sure |
+| `that worktree has initialised submodules` | They'd be deleted with it | `gitwt remove x --force` if you're sure |
 | `removing this worktree would lose files listed in .worktreeinclude` | A listed file was changed in the worktree, or exists only there | Run the `diff` or `cp` commands it prints, then remove again; or `--force` |
-| `isn't ignored in the main repo, so a copy there could be committed` | Copying that file to the main repo would make it committable | Add it to the main repo's `.gitignore` first, or copy it somewhere else |
-| `'x' is checked out in the main repo, which isn't a removable worktree` | You named the main repo's branch | Nothing to remove |
-| `cannot remove a locked working tree` | The worktree is locked with `git worktree lock` | `git worktree unlock <path>`, then remove again |
-| `Tip: branch has unmerged commits` | `--branch` kept the branch | `git branch -D x` if you're sure |
+| `… isn't ignored in the main repo, so a copy there could be committed` | Copying that file to the main repo would make it committable | Add it to the main repo's `.gitignore` first, or copy it somewhere else |
+| `'x' has N commit(s) not in '…', which deleting it would lose` | `--branch` would lose commits (often after a squash merge), so nothing was removed | `gitwt remove x --branch --force` if you're sure; `gitwt remove x` keeps the branch |
+| `that worktree has a detached HEAD, so there's no branch to delete` | `--branch` on a worktree without a branch | `gitwt remove <path>` without `--branch` |
+| `that worktree is locked, so gitwt won't remove it` | It's locked with `git worktree lock` | `git worktree unlock <path>` if that's safe, then remove again |
+| `another worktree is inside this one` | Removing or moving it would delete or lose the inner one | `gitwt move <inner path> <new path>` first |
+| `'x' is already at: …` | `move` without a path, and it's already where `gitwt.path` puts it | Nothing to do |
+| `destination already exists` | `move`'s path is taken | Pick another path |
+| `… is a file, so it can't hold the destination` | Part of the `move` path is a file | Pick another path |
+| `can't move a worktree into itself` | The destination is inside the worktree | Pick a path outside it |
+| `is locked, so git won't move it` | It's locked with `git worktree lock` | `git worktree unlock <path>` if that's safe |
+| `is on a different drive` | git can't move a worktree across drives | Remove it, then run the `git worktree add` command it prints |
+| `git can't move a worktree that contains submodules` | A git limitation | Remove it, then run the `git worktree add` command it prints |
 
 ---
 
