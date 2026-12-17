@@ -55,6 +55,19 @@ gitwt() {
     return 1
   fi
 
+  # Some tools copy a shell's functions into another shell but skip names starting with
+  # "_" (Claude Code's shell snapshots do), so gitwt arrives without its helpers. Load
+  # gitwt.sh again; _GITWT_DIR may be missing too, so fall back to where install.sh puts it.
+  if ! typeset -f _gitwt_list >/dev/null 2>&1; then
+    local _gitwt_file="${_GITWT_DIR:-$HOME/.config/gitwt}/gitwt.sh"
+    # shellcheck source=/dev/null
+    [[ -f "$_gitwt_file" ]] && source "$_gitwt_file"
+    if ! typeset -f _gitwt_list >/dev/null 2>&1; then
+      echo "gitwt: the rest of gitwt isn't loaded, and $_gitwt_file couldn't load it. Source gitwt.sh again, or reinstall gitwt: https://ashikahmad.github.io/gitwt/docs/install/" >&2
+      return 1
+    fi
+  fi
+
   # Outputs _gitwt_split_remote sets for its callers; local here so they never outlive a command
   local cmd="${1:-help}" _gitwt_remote="" _gitwt_rest=""
   (( $# > 0 )) && shift
