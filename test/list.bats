@@ -138,6 +138,15 @@ teardown() { teardown_repo; }
   assert_line --regexp '^  feat +- +[0-9a-z ]+ ago +~/worktrees/myrepo/feat$'
 }
 
+@test "LS-5: a zsh chpwd hook that prints doesn't stop a symlinked home folder being written ~" {
+  [[ "${GITWT_TEST_SHELL:-}" == zsh ]] || skip "chpwd is zsh's"
+  git worktree add -q -b feat "$TEST_WORK_DIR/worktrees/myrepo/feat" HEAD
+  ln -s "$TEST_WORK_DIR" "$TEST_WORK_DIR/homelink"
+  HOME="$TEST_WORK_DIR/homelink" GITWT_TEST_ZSH_SETUP='chpwd() { echo chpwd-noise; }' run "$GITWT_RUNNER" ls
+  assert_success
+  assert_line --regexp '^  feat +- +[0-9a-z ]+ ago +~/worktrees/myrepo/feat$'
+}
+
 @test "list -s: runs a single git command, however many worktrees" {
   for i in 1 2 3 4 5; do git worktree add -q -b "w$i" "$TEST_WORK_DIR/worktrees/myrepo/w$i" HEAD; done
   mkdir -p "$TEST_WORK_DIR/bin"
