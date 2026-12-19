@@ -9,6 +9,7 @@ repo="$1" out="$2"
 ruby "$(dirname "$0")/split_guide.rb" "$repo/docs/usage.md" "$out"
 
 cp "$repo/icon.svg" "$out/icon.svg"
+cp "$repo/assets/icon/gitwt-icon-small.svg" "$out/icon-small.svg"
 
 mkdir -p "$out/playground"
 ruby "$(dirname "$0")/playground/build.rb" "$out/playground/index.html" "$repo"

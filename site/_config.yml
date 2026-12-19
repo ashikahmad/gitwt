@@ -4,7 +4,7 @@ url: https://ashikahmad.github.io
 baseurl: /gitwt
 theme: just-the-docs
 logo: /icon.svg
-favicon_ico: /icon.svg
+favicon_ico: /icon-small.svg
 search_enabled: true
 heading_anchors: true
 color_scheme: latte
