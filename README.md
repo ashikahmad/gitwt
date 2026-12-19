@@ -1,4 +1,7 @@
-![gitwt icon](icon.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/icon/gitwt-icon-dark.svg">
+  <img src="assets/icon/gitwt-icon-light.svg" alt="gitwt icon" width="128" height="128">
+</picture>
 
 # gitwt
 
@@ -98,6 +101,8 @@ Or install it with gitwt: `curl -fsSL https://raw.githubusercontent.com/ashikahm
 The **[usage guide](docs/usage.md)** ([on the website](https://ashikahmad.github.io/gitwt/docs/)) covers every command and option, where worktrees go, setting up new worktrees, all settings, troubleshooting and known limitations. `gitwt help` prints a summary in the terminal, and `gitwt help <command>` the details.
 
 Every command follows a written [behaviour spec](docs/behaviour.md), case by case. To see what gitwt would do in your situation, step through it in the [playground](https://ashikahmad.github.io/gitwt/playground/).
+
+The icon and which file to use where are described in [docs/icon.md](docs/icon.md).
 
 ---
 

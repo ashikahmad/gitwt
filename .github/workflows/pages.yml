@@ -10,6 +10,7 @@ on:
       - 'docs/**'
       - 'lib/help.txt'
       - 'icon.svg'
+      - 'assets/icon/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

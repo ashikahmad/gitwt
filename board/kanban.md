@@ -557,7 +557,7 @@ gitwt has no website. The README and usage guide are only readable on GitHub.
 - [x] Docs sidebar lists the guide's own sections: one page per section, commands as child pages, old one-page links forwarded, links checked at every deploy
 
 **Notes**:
-**Design**: the site is built from `main`, so it documents what people get when they install. `site/prepare.sh` copies `docs/usage.md` and `icon.svg` into the site and fixes the guide's link to the README. The landing page is separate copy, so update it with the README when a feature is added. Colours come from the Catppuccin palette, except the light-mode green: Latte's `#40a02b` is only 2.96:1 on its background, so links and buttons use `#307820`, darkened from it to 4.8:1. Frappé's green `#a6d189` is used as is.
+**Design**: the site is built from `main`, so it documents what people get when they install. `site/prepare.sh` copies `docs/usage.md`, `icon.svg` and the small icon into the site and fixes the guide's link to the README. The landing page is separate copy, so update it with the README when a feature is added. Colours come from the Catppuccin palette, except the light-mode green: Latte's `#40a02b` is only 2.96:1 on its background, so links and buttons use `#307820`, darkened from it to 4.8:1. Frappé's green `#a6d189` is used as is.
 
 **Result**: built locally with Jekyll 4.4 and Just the Docs 0.10.1, and checked in Chromium at desktop and phone widths in both modes: links between the pages work, search works, nothing scrolls sideways. The workflow's steps were also run from a clean copy with the frozen `Gemfile.lock`. The workflow itself hasn't run on GitHub yet.
 
